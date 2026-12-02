@@ -1,0 +1,30 @@
+{
+  "name": "m3-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "M3 — Unified Multi-Platform Music Hub",
+  "workspaces": [
+    "packages/*",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm -w @m3/server run dev\" \"npm -w @m3/web run dev\"",
+    "build": "npm -w @m3/shared run build && npm -w @m3/server run build && npm -w @m3/web run build",
+    "start": "npm -w @m3/server run start",
+    "desktop": "npm run build && npm --prefix apps/desktop start",
+    "build:tui": "cargo build --release --manifest-path apps/tui/Cargo.toml",
+    "tui": "cargo run --release --manifest-path apps/tui/Cargo.toml",
+    "typecheck": "npm -w @m3/shared run typecheck && npm -w @m3/server run typecheck && npm -w @m3/web run typecheck",
+    "test": "npm -w @m3/server run test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "concurrently": "^9.1.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.8.2"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

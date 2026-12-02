@@ -1,0 +1,17 @@
+node_modules/
+dist/
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.log
+__pycache__/
+*.py[cod]
+.env
+.env.*
+.DS_Store
+apps/desktop/node_modules/
+apps/tui/target/

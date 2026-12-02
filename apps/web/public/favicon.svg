@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="m3-bg" x1="256" y1="24" x2="256" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#272732"/>
+      <stop offset="52%" stop-color="#18181f"/>
+      <stop offset="100%" stop-color="#0f1015"/>
+    </linearGradient>
+    <radialGradient id="m3-glow" cx="50%" cy="22%" r="65%" fx="50%" fy="20%">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.30"/>
+      <stop offset="60%" stop-color="#4f46e5" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="m3-rim" x1="256" y1="24" x2="256" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24"/>
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="m3-bar" x1="256" y1="128" x2="256" y2="384" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#cfd4ea"/>
+    </linearGradient>
+    <linearGradient id="m3-bar-accent" x1="256" y1="120" x2="256" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a5b4fc"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded squircle outer body -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#m3-bg)"/>
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#m3-glow)"/>
+  <rect x="25" y="25" width="462" height="462" rx="107" stroke="url(#m3-rim)" stroke-width="2"/>
+
+  <!-- Inner subtle deck ring -->
+  <rect x="52" y="52" width="408" height="408" rx="84" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1.5"/>
+
+  <!-- M3 3-bar acoustic wave emblem -->
+  <rect x="134" y="186" width="52" height="172" rx="26" fill="url(#m3-bar)"/>
+  <rect x="230" y="132" width="52" height="248" rx="26" fill="url(#m3-bar-accent)"/>
+  <rect x="326" y="166" width="52" height="192" rx="26" fill="url(#m3-bar)"/>
+</svg>
