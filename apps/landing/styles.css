@@ -20,8 +20,10 @@
     0 18px 46px -22px rgba(17, 24, 39, 0.09),
     0 0 0 1px rgba(0, 0, 0, 0.055);
 
-  /* Pure 幼圆 / Rounded CJK + Latin Font Stack */
-  --font-round:
+  /* English Rounded Display (Quicksand + Nunito) harmonized with 幼圆 / Rounded CJK */
+  --font-display:
+    'Quicksand',
+    'Nunito',
     'YouYuan',
     '幼圆',
     'Yuanti SC',
@@ -29,8 +31,20 @@
     '华文圆体',
     'Huninn',
     'Zen Maru Gothic',
-    'M PLUS Rounded 1c',
-    'Varela Round',
+    ui-rounded,
+    sans-serif;
+
+  /* Body Rounded Stack (YouYuan / Huninn + Quicksand Latin) */
+  --font-round:
+    'Quicksand',
+    'YouYuan',
+    '幼圆',
+    'Yuanti SC',
+    'STYuanti',
+    '华文圆体',
+    'Huninn',
+    'Zen Maru Gothic',
+    'Nunito',
     ui-rounded,
     sans-serif;
 
@@ -248,10 +262,11 @@ button {
 
 .hero-title {
   margin: 0 0 14px;
-  font-size: clamp(42px, 6vw, 74px);
-  font-weight: 700;
-  line-height: 1.12;
-  letter-spacing: 0.01em;
+  font-family: var(--font-display);
+  font-size: clamp(44px, 6.4vw, 80px);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.028em;
   color: var(--ink-strong);
 }
 
@@ -406,9 +421,11 @@ button {
 
 .section-title {
   margin: 0;
-  font-size: clamp(32px, 4.4vw, 50px);
-  font-weight: 700;
-  line-height: 1.15;
+  font-family: var(--font-display);
+  font-size: clamp(34px, 4.8vw, 56px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
   color: var(--ink-strong);
 }
 
@@ -457,8 +474,10 @@ button {
 
 .story-step h3 {
   margin: 0 0 4px;
-  font-size: 19px;
+  font-family: var(--font-display);
+  font-size: 20px;
   font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--ink-strong);
 }
 
@@ -553,8 +572,10 @@ button {
 
 .shot-meta h3 {
   margin: 0 0 4px;
-  font-size: 18px;
+  font-family: var(--font-display);
+  font-size: 19px;
   font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--ink-strong);
 }
 
@@ -665,8 +686,10 @@ button {
 
 .cta-banner h2 {
   margin: 0 0 24px;
-  font-size: clamp(32px, 4.6vw, 52px);
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: clamp(36px, 5vw, 60px);
+  font-weight: 600;
+  letter-spacing: -0.028em;
   color: var(--ink-strong);
 }
 
