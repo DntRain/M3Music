@@ -1,559 +1,574 @@
 <!DOCTYPE html>
-<html lang="zh-CN" class="dark">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>M3 Music — 跨越十二音源的天际音乐中枢</title>
-  <meta name="description" content="M3 Music 是一款开源跨平台音乐中枢：把每个音源当成可切换的模型，聚合 12 大国内外流媒体与本地无损曲库，配备实时 WebGL 动态天际线、双卡座 Web Audio 叠化引擎、AI 音乐伙伴与 Web / Electron / Rust TUI 三端形态。" />
-  <meta property="og:title" content="M3 Music — 跨越十二音源的天际音乐中枢" />
-  <meta property="og:description" content="Every music source, one living sky. 12 大音源聚合 · 实时气象动态天际线 · 双卡座音频引擎 · Web / Desktop / Rust TUI。" />
+  <title>M3 Music — 不止是播放器，更安静的听歌日常</title>
+  <meta name="description" content="M3 Music 把 12 大国内外音乐平台与本地无损曲库放进同一座安静的工作台：音源即模型、AI 音乐伙伴、实时气象天际线、双卡座叠化引擎，支持 Web、Electron 桌面端与 Rust 原生终端 TUI。" />
+  <meta name="theme-color" content="#F8F8F8" />
+  <meta property="og:title" content="M3 Music — 不止是播放器，更安静的听歌日常" />
+  <meta property="og:description" content="把 12 大音乐平台装进同一座安静的工作台。支持 Web、Electron 桌面端与 Rust TUI。" />
   <meta property="og:type" content="website" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div class="sky-backdrop" aria-hidden="true"></div>
-  <canvas id="skyCanvas" aria-hidden="true"></canvas>
-  <div class="sky-grain" aria-hidden="true"></div>
-
-  <!-- Floating Navigation -->
-  <header class="topbar">
-    <div class="topbar-inner glass-thin">
+  <!-- Sticky Daylight Paper Nav -->
+  <header class="site-nav">
+    <div class="container nav-inner">
       <a class="brand" href="#top">
-        <img class="brand-icon" src="./favicon.svg" alt="M3 Music Icon" />
-        <span class="brand-wordmark">m3</span>
-        <span class="brand-tag">v0.1</span>
+        <img class="brand-icon" src="./favicon.svg" alt="M3 Music" />
+        <span class="brand-name">M3 Music</span>
       </a>
 
       <nav class="nav-links" aria-label="主导航">
-        <a href="#workbench">交互预览</a>
-        <a href="#providers">十二音源</a>
-        <a href="#engineering">核心引擎</a>
-        <a href="#clients">三端形态</a>
-        <a href="#quickstart">快速开始</a>
+        <a href="#story">核心体验</a>
+        <a href="#features">为听歌而造</a>
+        <a href="#privacy">本地优先与开源</a>
       </nav>
 
-      <div class="nav-actions">
-        <div class="sky-pills" role="group" aria-label="实时天色切换">
-          <button type="button" class="sky-pill" data-sky="dawn">拂晓</button>
-          <button type="button" class="sky-pill" data-sky="midday">晴岚</button>
-          <button type="button" class="sky-pill" data-sky="golden">暖金</button>
-          <button type="button" class="sky-pill" data-sky="dusk">暮色</button>
-          <button type="button" class="sky-pill" data-sky="midnight">星空</button>
-        </div>
-
-        <a
-          class="btn btn-icon-circle"
-          href="https://github.com/DntRain/M3Music"
-          target="_blank"
-          rel="noopener"
-          title="GitHub 开源仓库"
-          aria-label="GitHub 开源仓库"
-        >
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.16-.02-2.1-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.03 11.03 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
-          </svg>
+      <div class="nav-right">
+        <a class="btn btn-nav-ghost" href="https://github.com/DntRain/M3Music" target="_blank" rel="noopener">
+          GitHub
         </a>
-
-        <a class="btn btn-primary" href="https://m3.ikkox.com/" target="_blank" rel="noopener">
-          打开应用 ↗
+        <a class="btn btn-black" href="https://m3.ikkox.com/" target="_blank" rel="noopener">
+          打开 M3 ↗
         </a>
       </div>
     </div>
   </header>
 
   <main id="top">
-    <!-- Hero -->
-    <section class="hero container">
-      <div class="hero-eyebrow glass-thin">
-        <span class="eyebrow-dot" aria-hidden="true"></span>
-        <span>开源跨平台音乐中枢 · Web / Electron 桌面端 / Rust TUI</span>
-      </div>
+    <!-- Section 1: Hero (Dia-style Warm Paper + Watercolor Aurora + Overlapping App Window) -->
+    <section class="hero">
+      <div class="hero-aurora" aria-hidden="true"></div>
 
-      <h1 class="hero-title">
-        一座跨越十二音源的<br /><em>天际音乐中枢</em>
-      </h1>
-
-      <p class="hero-en">Every music source, one living sky.</p>
-
-      <p class="hero-desc">
-        将每一个音乐平台视作可随时切换的模型，在单源精准直检与多源 SSE 并发去重间自由游走。
-        融合实时 WebGL 气象天际线、双卡座等功率叠化音频引擎、三层同步歌词与 AI 音乐伙伴，
-        让听歌回归纯粹与秩序。
-      </p>
-
-      <div class="hero-cta">
-        <a class="btn btn-primary btn-lg" href="https://m3.ikkox.com/" target="_blank" rel="noopener">
-          立即在线体验 m3.ikkox.com ↗
-        </a>
-        <a class="btn btn-ghost btn-lg" href="https://github.com/DntRain/M3Music" target="_blank" rel="noopener">
-          浏览 GitHub 源码
-        </a>
-      </div>
-
-      <div class="hero-meta">
-        <span>12 大音源与资料插件</span>
-        <span>·</span>
-        <span>Dual-Deck Web Audio 引擎</span>
-        <span>·</span>
-        <span>React 19 + Hono + SQLite + Rust ratatui</span>
-      </div>
-    </section>
-
-    <!-- Interactive Workbench Stage -->
-    <section id="workbench" class="stage-wrap container reveal">
-      <div class="stage-switcher">
-        <div class="segment-control glass-thin" role="tablist" aria-label="客户端形态切换">
-          <button type="button" class="segment-btn active" data-stage="desktop">
-            Web / Electron 工作台
-          </button>
-          <button type="button" class="segment-btn" data-stage="tui">
-            Rust 原生终端 TUI (m3-tui)
-          </button>
+      <div class="container">
+        <div class="hero-head">
+          <h1 class="hero-title">
+            不止是播放器。<br />
+            更<span class="serif-italic">从容</span>的听歌日常。
+          </h1>
+          <p class="hero-sub">
+            把 12 大国内外流媒体与本地无损曲库放进同一座安静的工作台——像切换模型一样切换音源，让音乐重新成为背景里最自然的光。
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-black-lg" href="https://m3.ikkox.com/" target="_blank" rel="noopener">
+              在线体验 M3 Music ↗
+            </a>
+            <a class="btn btn-soft" href="https://github.com/DntRain/M3Music" target="_blank" rel="noopener">
+              查看 GitHub 源码
+            </a>
+          </div>
+          <div class="hero-platform-note">
+            支持 Web 在线版 · Electron 桌面端 · Rust 原生终端 TUI（开源免费）
+          </div>
         </div>
-      </div>
 
-      <div class="workbench-frame glass">
-        <div class="workbench-chrome">
-          <div class="traffic-lights" aria-hidden="true">
-            <span class="tl"></span>
-            <span class="tl"></span>
-            <span class="tl"></span>
+        <!-- Framed App Window + Floating Ambient Chips -->
+        <div class="hero-stage">
+          <div class="float-chip chip-tl" aria-hidden="true">
+            <span class="dot" style="background:#5eae00"></span>
+            <span id="chipNowPlaying">正在播放 · Aimer — Ref:rain</span>
           </div>
-          <div class="chrome-title">
-            <span>m3.ikkox.com</span>
-            <span class="chrome-badge">Hark Atmospheric UI</span>
+          <div class="float-chip chip-tr" aria-hidden="true">
+            <span class="dot" style="background:#0358f7"></span>
+            <span id="chipSkyPhase">晴岚午空 · Open-Meteo</span>
           </div>
-          <div class="chrome-title">
+          <div class="float-chip chip-bl" aria-hidden="true">
+            <span class="dot" style="background:#ffb005"></span>
             <span class="mono">⌘K</span>
+            <span>12 大音源随时切换</span>
           </div>
-        </div>
-
-        <!-- Web / Desktop Interactive Replica -->
-        <div id="wbDesktopWrap" class="wb-desktop-wrap">
-          <div class="wb-body">
-            <!-- Left Sidebar & SourceModelPicker -->
-            <aside class="wb-sidebar">
-              <div>
-                <div class="wb-section-label">工作台</div>
-                <div class="wb-nav-item active"><span>AI 伴听 & 检索</span><span class="mono">⌘1</span></div>
-                <div class="wb-nav-item"><span>跨平台收藏</span><span class="mono">248</span></div>
-                <div class="wb-nav-item"><span>本地曲库 / FLAC</span><span class="mono">206</span></div>
-              </div>
-
-              <div>
-                <div class="wb-section-label">音源即模型 · Picker</div>
-                <div class="wb-source-mode">
-                  <button type="button" class="wb-mode-btn active" data-pick-mode="multi">多源聚合</button>
-                  <button type="button" class="wb-mode-btn" data-pick-mode="single">单源直检</button>
-                </div>
-                <div class="wb-source-list">
-                  <button type="button" class="wb-source-pill active" data-provider="ytmusic">
-                    <span>YouTube Music</span><span class="source-region">GL</span>
-                  </button>
-                  <button type="button" class="wb-source-pill active" data-provider="qqmusic">
-                    <span>QQ音乐</span><span class="source-region">CN</span>
-                  </button>
-                  <button type="button" class="wb-source-pill active" data-provider="netease">
-                    <span>网易云音乐</span><span class="source-region">CN</span>
-                  </button>
-                  <button type="button" class="wb-source-pill active" data-provider="apple">
-                    <span>Apple Music</span><span class="source-region">GL</span>
-                  </button>
-                  <button type="button" class="wb-source-pill active" data-provider="bilibili">
-                    <span>Bilibili</span><span class="source-region">CN</span>
-                  </button>
-                  <button type="button" class="wb-source-pill active" data-provider="local">
-                    <span>本地无损 FLAC</span><span class="source-region">LO</span>
-                  </button>
-                </div>
-              </div>
-            </aside>
-
-            <!-- Center Stream -->
-            <div class="wb-main">
-              <div class="wb-search-bar">
-                <span class="wb-search-query">点击左侧音源模型筛选 · 点选曲目切换歌词档案</span>
-                <span class="wb-search-stat" id="wbSearchStat">SSE 并发聚合</span>
-              </div>
-              <div class="wb-tracks" id="wbTrackList"></div>
-            </div>
-
-            <!-- Right Inspector: 3-Layer Lyrics + Dossier -->
-            <aside class="wb-inspector">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                <span class="wb-section-label" style="padding:0;margin:0;">三层歌词 · 档案</span>
-                <div class="wb-lyric-tabs">
-                  <button type="button" class="wb-lyric-chip active" data-layer="trans">译文</button>
-                  <button type="button" class="wb-lyric-chip active" data-layer="roma">罗马音</button>
-                </div>
-              </div>
-
-              <div class="wb-lyrics-box" id="wbLyricsBox"></div>
-
-              <div class="wb-dossier-meta">
-                <div class="meta-cell">
-                  <div class="meta-k">ISRC</div>
-                  <div class="meta-v" id="metaIsrc">—</div>
-                </div>
-                <div class="meta-cell">
-                  <div class="meta-k">TEMPO</div>
-                  <div class="meta-v" id="metaBpm">—</div>
-                </div>
-                <div class="meta-cell">
-                  <div class="meta-k">STREAM</div>
-                  <div class="meta-v" id="metaQuality">—</div>
-                </div>
-                <div class="meta-cell">
-                  <div class="meta-k">SOURCE</div>
-                  <div class="meta-v" id="metaSource">—</div>
-                </div>
-              </div>
-            </aside>
+          <div class="float-chip chip-br" aria-hidden="true">
+            <span class="mono" style="color:#4a4a47;">Dual-Deck · 24bit FLAC · -14 LUFS</span>
           </div>
 
-          <!-- Ambient Progress Player Dock -->
-          <div class="wb-dock">
-            <div class="wb-dock-progress" id="dockProgress"></div>
-            <div class="wb-dock-left">
-              <span class="wb-art" id="dockArt" style="background:linear-gradient(135deg,#4b6584,#2c3e50)">R</span>
-              <div>
-                <div class="wb-track-title" id="dockTitle">Ref:rain</div>
-                <div class="wb-track-artist" id="dockArtist">Aimer · YouTube Music</div>
+          <div class="app-window">
+            <div class="app-titlebar">
+              <div class="win-dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <div class="win-address">
+                <strong>m3.ikkox.com</strong>
+                <span>·</span>
+                <span>Omni-Source Music Hub</span>
+              </div>
+              <div class="mono" style="font-size:11.5px;color:#9d9d9a;">⌘K</div>
+            </div>
+
+            <div class="win-grid">
+              <!-- Sidebar: SourceModelPicker -->
+              <aside class="win-sidebar">
+                <div>
+                  <div class="win-label">音源即模型 · Picker</div>
+                  <div class="win-mode-switch">
+                    <button type="button" class="win-mode-btn active" data-mode="multi">多源聚合</button>
+                    <button type="button" class="win-mode-btn" data-mode="single">单源直检</button>
+                  </div>
+                  <div class="source-btn-list">
+                    <button type="button" class="source-btn active" data-provider="ytmusic">
+                      <span>YouTube Music</span><span class="source-tag">GL</span>
+                    </button>
+                    <button type="button" class="source-btn active" data-provider="qqmusic">
+                      <span>QQ音乐</span><span class="source-tag">CN</span>
+                    </button>
+                    <button type="button" class="source-btn active" data-provider="netease">
+                      <span>网易云音乐</span><span class="source-tag">CN</span>
+                    </button>
+                    <button type="button" class="source-btn active" data-provider="apple">
+                      <span>Apple Music</span><span class="source-tag">GL</span>
+                    </button>
+                    <button type="button" class="source-btn active" data-provider="local">
+                      <span>本地无损 FLAC</span><span class="source-tag">LO</span>
+                    </button>
+                  </div>
+                </div>
+              </aside>
+
+              <!-- Center Track Stream -->
+              <div class="win-center">
+                <div class="win-search-head">
+                  <span style="color:#4a4a47;">点选左侧音源筛选 · 点击任意曲目切换档案</span>
+                  <span class="win-search-stat" id="heroSearchStat">SSE 聚合 · 5 源</span>
+                </div>
+                <div class="track-rows" id="heroTrackList"></div>
+              </div>
+
+              <!-- Right Inspector: 3-Layer Lyrics + Metadata -->
+              <aside class="win-inspector">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <span class="win-label" style="margin:0;padding:0;">三层歌词与档案</span>
+                  <div class="layer-toggles">
+                    <button type="button" class="layer-btn active" data-layer="trans">译文</button>
+                    <button type="button" class="layer-btn active" data-layer="roma">罗马音</button>
+                  </div>
+                </div>
+                <div class="lyrics-card" id="heroLyrics"></div>
+                <div class="dossier-grid">
+                  <div class="dossier-cell">
+                    <div class="dossier-k">ISRC</div>
+                    <div class="dossier-v" id="metaIsrc">—</div>
+                  </div>
+                  <div class="dossier-cell">
+                    <div class="dossier-k">TEMPO</div>
+                    <div class="dossier-v" id="metaBpm">—</div>
+                  </div>
+                  <div class="dossier-cell">
+                    <div class="dossier-k">STREAM</div>
+                    <div class="dossier-v" id="metaQuality">—</div>
+                  </div>
+                  <div class="dossier-cell">
+                    <div class="dossier-k">SOURCE</div>
+                    <div class="dossier-v" id="metaSource">—</div>
+                  </div>
+                </div>
+              </aside>
+            </div>
+
+            <!-- Ambient Bottom Dock -->
+            <div class="win-dock">
+              <div class="dock-progress" id="dockProgress"></div>
+              <div class="dock-group">
+                <span class="art-tile" id="dockArt" style="background:linear-gradient(135deg,#4f6d8c,#26394d)">R</span>
+                <div>
+                  <div class="track-title" id="dockTitle">Ref:rain</div>
+                  <div class="track-sub" id="dockSub">Aimer · YouTube Music</div>
+                </div>
+              </div>
+              <div class="dock-group">
+                <button type="button" class="dock-btn" id="dockPrev" aria-label="上一首">⏮</button>
+                <button type="button" class="dock-btn play" id="dockPlay" aria-label="播放或暂停">❚❚</button>
+                <button type="button" class="dock-btn" id="dockNext" aria-label="下一首">⏭</button>
+              </div>
+              <div class="dock-group">
+                <span class="eq" id="dockEq" aria-hidden="true"><span></span><span></span><span></span></span>
+                <span class="mono" style="font-size:11px;color:#75756f;">Crossfade 2.5s</span>
               </div>
             </div>
-            <div class="wb-dock-center">
-              <button type="button" class="wb-dock-btn" id="dockPrevBtn" aria-label="上一首">⏮</button>
-              <button type="button" class="wb-dock-btn play" id="dockPlayBtn" aria-label="播放或暂停">❚❚</button>
-              <button type="button" class="wb-dock-btn" id="dockNextBtn" aria-label="下一首">⏭</button>
-            </div>
-            <div class="wb-dock-right">
-              <span class="m3-eq" id="dockEq" aria-hidden="true"><span></span><span></span><span></span></span>
-              <span class="mono" style="font-size:11.5px;color:var(--fg-muted);">Dual-Deck · Crossfade 2.5s</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Rust TUI Replica -->
-        <div id="wbTuiView" class="tui-view" aria-label="m3-tui 终端界面预览">
-          <div class="tui-header">
-            <div><strong style="color:#fff;">m3-tui</strong> <span style="color:#8b93ae;">v0.1 · ratatui 0.29 · mpv IPC · ~/.config/rmpc/theme.ron</span></div>
-            <div class="tui-tabs">
-              <button type="button" class="tui-tab active" data-tui-tab="queue">[1] 队列</button>
-              <button type="button" class="tui-tab" data-tui-tab="search">[2] 搜歌</button>
-              <button type="button" class="tui-tab" data-tui-tab="lyrics">[3] 三层歌词</button>
-            </div>
-          </div>
-          <div class="tui-grid">
-            <div class="tui-box">
-              <span class="tui-box-title">半块真彩封面 · Halfblock</span>
-              <div class="tui-art-grid" id="tuiArtGrid"></div>
-              <div style="margin-top:10px;color:#fff;font-weight:600;">Ref:rain</div>
-              <div style="color:#8b93ae;font-size:11.5px;">Aimer · YouTube Music</div>
-              <div style="margin-top:8px;color:#a5b4fc;font-size:11px;">▶ 01:44 / 04:49 · mpv</div>
-            </div>
-            <div class="tui-box">
-              <span class="tui-box-title">当前视图 · 键盘优先交互</span>
-              <div class="tui-list" id="tuiDynamicList"></div>
-            </div>
-          </div>
-          <div class="tui-footer">
-            <div><span class="tui-key">1–7/Tab</span> 切页 · <span class="tui-key">/</span> 搜歌 · <span class="tui-key">m</span> 选音源模型 · <span class="tui-key">:</span> 命令模式 · <span class="tui-key">p</span> 暂停 · <span class="tui-key">&lt;/&gt;</span> 切歌 · <span class="tui-key">~</span> 帮助</div>
-            <div>server: http://127.0.0.1:3333</div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 12 Music Sources -->
-    <section id="providers" class="section container reveal">
-      <div class="section-head">
-        <div class="section-kicker">01 · SOURCE AS MODEL</div>
-        <h2 class="section-title">十二大音源与资料插件，<br />像切换 AI 模型一样切换曲库</h2>
-        <p class="section-sub">
-          不必在五六个音乐客户端间来回跳转。单选模式精准直达指定平台，多选模式并发流式聚合、按 ISRC 与曲目指纹自动去重，并可选全网补全三层歌词与制作人员档案。
+    <!-- Section 2: 01 / 02 / 03 Interactive Story (Mirrored from Dia's "Dia reads between the tabs") -->
+    <section id="story" class="section container reveal">
+      <div class="section-header-center">
+        <h2 class="section-heading">
+          M3 听懂你<span class="serif-italic">跨平台</span>的每一首歌
+        </h2>
+        <p class="section-lead">
+          不用再记住哪首歌在哪个 App 里。检索、伴听、歌词与曲目脉络在同一个窗口自然汇合。
         </p>
       </div>
 
-      <div class="provider-groups">
-        <article class="provider-group glass">
-          <div class="pg-head">
-            <span class="pg-title">国内流媒体平台</span>
-            <span class="pg-code">CN · 3 SOURCES</span>
+      <div class="story-grid">
+        <div class="story-steps" role="tablist">
+          <button type="button" class="story-step active" data-step="0">
+            <span class="step-num">01</span>
+            <h3>音源即模型，随手切换</h3>
+            <p>
+              像选择 AI 模型一样选择曲库。单选精准直达 QQ音乐、网易云、YouTube Music 或 Apple Music；多选时自动 SSE 并发聚合，按 ISRC 与曲目指纹去重。
+            </p>
+          </button>
+
+          <button type="button" class="story-step" data-step="1">
+            <span class="step-num">02</span>
+            <h3>懂上下文的 AI 音乐伙伴</h3>
+            <p>
+              不必跳出界面去搜歌单。直接告诉 AI 此刻的心情或窗外的天气，它会自动结合正在播放的曲目，调用结构化指令帮你找歌、插队或整理歌单。
+            </p>
+          </button>
+
+          <button type="button" class="story-step" data-step="2">
+            <span class="step-num">03</span>
+            <h3>三层歌词与多维曲目档案</h3>
+            <p>
+              自动汇聚原词、中文译文与罗马音时间轴，并按需补全 LRCLIB 同步歌词、网易云热评、MusicBrainz 制作人员表与 Last.fm 风格脉络。
+            </p>
+          </button>
+        </div>
+
+        <div class="story-stage">
+          <!-- Pane 01 -->
+          <div class="story-pane active" data-pane="0">
+            <div class="pane-eyebrow">
+              <span>01 · SOURCE MODEL PICKER</span>
+              <span style="color:#0358f7;">12 PLUGINS READY</span>
+            </div>
+            <div class="pane-source-grid">
+              <div class="pane-source-chip"><strong>QQ音乐</strong><span>CN · 曲库与歌单</span></div>
+              <div class="pane-source-chip"><strong>网易云音乐</strong><span>CN · 三层词 + 热评</span></div>
+              <div class="pane-source-chip"><strong>Bilibili</strong><span>CN · Live 与翻唱流</span></div>
+              <div class="pane-source-chip"><strong>YouTube Music</strong><span>GL · 完整音轨直出</span></div>
+              <div class="pane-source-chip"><strong>Apple Music</strong><span>GL · 600px 封面</span></div>
+              <div class="pane-source-chip"><strong>Deezer / Spotify</strong><span>GL · ISRC / BPM</span></div>
+              <div class="pane-source-chip"><strong>本地 FLAC</strong><span>LO · HTTP Range 206</span></div>
+              <div class="pane-source-chip"><strong>Navidrome</strong><span>LO · OpenSubsonic</span></div>
+              <div class="pane-source-chip"><strong>LRCLIB / MBZ</strong><span>META · 歌词与制作表</span></div>
+            </div>
           </div>
-          <div class="pg-items">
-            <div class="pg-item"><strong>QQ音乐</strong><span>中文主流版权检索、歌单同步与高清封面</span></div>
-            <div class="pg-item"><strong>网易云音乐</strong><span>原词 + 译文 + 罗马音三层歌词、热评与云端歌单</span></div>
-            <div class="pg-item"><strong>Bilibili</strong><span>翻唱、现场 Live、独立纯音音频流直取</span></div>
+
+          <!-- Pane 02 -->
+          <div class="story-pane" data-pane="1">
+            <div class="pane-eyebrow">
+              <span>02 · AI MUSIC COMPANION</span>
+              <span style="color:#5eae00;">NOW-PLAYING AWARE</span>
+            </div>
+            <div class="pane-chat">
+              <div class="p-msg p-msg-user">
+                窗外刚下完雨，顺着现在这首 Ref:rain 的氛围，帮我接三首克制一点的夜曲。
+              </div>
+              <div class="p-msg p-msg-ai">
+                已参考当前播放的 <strong>Aimer — Ref:rain</strong> 声学气质，从多源曲库匹配了 3 首低饱和雨夜器乐与人声，已直接加入“下一首播放”队列：
+                <div class="p-action-row">
+                  <span class="p-pill blue">intent: add_to_queue</span>
+                  <span class="p-pill">坂本龍一 · aqua</span>
+                  <span class="p-pill">青葉市子 · 機械仕掛乃宇宙</span>
+                  <span class="p-pill">haruka nakamura · Lamp</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pane 03 -->
+          <div class="story-pane" data-pane="2">
+            <div class="pane-eyebrow">
+              <span>03 · DOSSIER INSPECTOR</span>
+              <span>原词 · 译文 · 罗马音</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:12px;">
+              <div style="padding:14px;border-radius:14px;background:#f8f8f8;border:1px solid rgba(0,0,0,0.06);">
+                <div style="font-size:14px;font-weight:600;color:#111;">まだ覚えてる 窓辺の余白に</div>
+                <div style="font-size:13px;color:#4a4a47;margin-top:2px;">仍清晰记得 停留在窗边的留白里</div>
+                <div class="mono" style="font-size:11px;color:#75756f;margin-top:3px;">mada oboeteru madobe no yohaku ni</div>
+              </div>
+              <div class="p-action-row" style="margin-top:0;">
+                <span class="p-pill blue">ISRC: JPES01800124</span>
+                <span class="p-pill">LRCLIB Synced</span>
+                <span class="p-pill">MusicBrainz Credits</span>
+                <span class="p-pill">1 req/s Rate Guard</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: "Built for how you actually listen" (Dia's 6 Editorial Feature Cards) -->
+    <section id="features" class="section container reveal">
+      <div class="section-header-center">
+        <h2 class="section-heading">
+          为你<span class="serif-italic">真正听歌</span>的方式而造
+        </h2>
+        <p class="section-lead">
+          去掉信息流焦虑与视觉喧嚣，把精力留给声音质量、自然光影与顺手的每一次交互。
+        </p>
+      </div>
+
+      <div class="feature-grid">
+        <!-- Card 1: Dynamic Sky -->
+        <article class="feature-card">
+          <div class="feature-visual sky-demo-visual" id="skyDemoVisual">
+            <div class="sky-demo-top">
+              <span class="sky-demo-clock" id="skyDemoClock">12:30</span>
+              <span class="sky-demo-badge" id="skyDemoBadge">晴岚午空</span>
+            </div>
+            <div class="sky-slider-wrap">
+              <input
+                id="skyHourRange"
+                class="sky-slider"
+                type="range"
+                min="0"
+                max="23.9"
+                step="0.1"
+                value="12.5"
+                aria-label="拖动预览 24 小时实时天际线"
+              />
+              <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10.5px;opacity:0.86;margin-top:4px;">
+                <span>00:00 星空</span>
+                <span>06:00 拂晓</span>
+                <span>17:30 暖金</span>
+                <span>拖动预览天色</span>
+              </div>
+            </div>
+          </div>
+          <div>
+            <h3>随真实气象呼吸的动态天际线</h3>
+            <p>内置自定义 WebGL 大气散射着色器，联动 Open-Meteo 实时云量、风速与日出日落，让界面在清晨与深夜间自然过渡。</p>
           </div>
         </article>
 
-        <article class="provider-group glass">
-          <div class="pg-head">
-            <span class="pg-title">海外主流音乐平台</span>
-            <span class="pg-code">GL · 4 SOURCES</span>
+        <!-- Card 2: Dual-Deck Audio -->
+        <article class="feature-card">
+          <div class="feature-visual deck-visual">
+            <div style="display:flex;flex-direction:column;gap:12px;">
+              <div class="deck-row">
+                <span style="width:52px;">DECK A</span>
+                <div class="deck-track"><div class="deck-fill" id="deckA" style="width:100%"></div></div>
+              </div>
+              <div class="deck-row">
+                <span style="width:52px;">DECK B</span>
+                <div class="deck-track"><div class="deck-fill b" id="deckB" style="width:0%"></div></div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <span class="mono" style="font-size:11.5px;color:#4a4a47;" id="deckStatus">Deck A 播放中 · -14 LUFS 归一化</span>
+              <button type="button" class="mini-btn" id="crossfadeBtn">演示 2.5s 叠化</button>
+            </div>
           </div>
-          <div class="pg-items">
-            <div class="pg-item"><strong>YouTube Music</strong><span>完整音轨内嵌播放、关联推荐与歌词</span></div>
-            <div class="pg-item"><strong>Apple Music</strong><span>600px 高清专辑封面、AAC 试听与元数据</span></div>
-            <div class="pg-item"><strong>Deezer</strong><span>ISRC 编码、BPM 速度、ReplayGain 与试听流</span></div>
-            <div class="pg-item"><strong>Spotify</strong><span>可配置 OAuth 凭据接入曲库与档案</span></div>
+          <div>
+            <h3>双卡座等功率叠化音频引擎</h3>
+            <p>Web Audio API 双卡座平滑交叉淡化、实时响度归一化（Compressor + Safety Limiter）与防爆音微斜坡启停，切歌不再突兀。</p>
           </div>
         </article>
 
-        <article class="provider-group glass">
-          <div class="pg-head">
-            <span class="pg-title">本地无损与自托管曲库</span>
-            <span class="pg-code">LO · 2 SOURCES</span>
+        <!-- Card 3: 12 Sources Marquee -->
+        <article class="feature-card">
+          <div class="feature-visual marquee-visual">
+            <div class="marquee-track">
+              <span class="m-pill">QQ音乐</span>
+              <span class="m-pill">网易云音乐</span>
+              <span class="m-pill">YouTube Music</span>
+              <span class="m-pill">Apple Music</span>
+              <span class="m-pill">Bilibili</span>
+              <span class="m-pill">Deezer</span>
+              <span class="m-pill">QQ音乐</span>
+              <span class="m-pill">网易云音乐</span>
+              <span class="m-pill">YouTube Music</span>
+              <span class="m-pill">Apple Music</span>
+              <span class="m-pill">Bilibili</span>
+              <span class="m-pill">Deezer</span>
+            </div>
+            <div class="marquee-track rev">
+              <span class="m-pill">本地 FLAC / WAV</span>
+              <span class="m-pill">Navidrome</span>
+              <span class="m-pill">Spotify</span>
+              <span class="m-pill">LRCLIB</span>
+              <span class="m-pill">MusicBrainz</span>
+              <span class="m-pill">Last.fm</span>
+              <span class="m-pill">本地 FLAC / WAV</span>
+              <span class="m-pill">Navidrome</span>
+              <span class="m-pill">Spotify</span>
+              <span class="m-pill">LRCLIB</span>
+              <span class="m-pill">MusicBrainz</span>
+              <span class="m-pill">Last.fm</span>
+            </div>
           </div>
-          <div class="pg-items">
-            <div class="pg-item"><strong>本地音频目录</strong><span>FLAC / MP3 / M4A / WAV / OPUS + .lrc + HTTP Range 206</span></div>
-            <div class="pg-item"><strong>Navidrome / OpenSubsonic</strong><span>无缝接入个人私有音乐服务器曲库</span></div>
+          <div>
+            <h3>十二大音源与自托管曲库合流</h3>
+            <p>无论是国内版权曲库、YouTube 完整音轨、B 站现场翻唱，还是你硬盘里的 24-bit FLAC 与 Navidrome，都能编进同一张歌单。</p>
           </div>
         </article>
 
-        <article class="provider-group glass">
-          <div class="pg-head">
-            <span class="pg-title">全网歌词与多维档案增强</span>
-            <span class="pg-code">META · 3 PLUGINS</span>
+        <!-- Card 4: Rust Native TUI -->
+        <article class="feature-card">
+          <div class="feature-visual tui-visual">
+            <div style="display:flex;justify-content:space-between;color:#96d0ff;">
+              <span>m3-tui · ratatui 0.29</span>
+              <span>mpv IPC</span>
+            </div>
+            <div class="tui-mini-grid">
+              <div class="tui-art" id="tuiMiniArt"></div>
+              <div style="display:flex;flex-direction:column;gap:4px;">
+                <div class="tui-line sel"><span>▶ Aimer — Ref:rain</span><span>04:49</span></div>
+                <div class="tui-line"><span>  周杰伦 — 晴天</span><span>04:29</span></div>
+                <div class="tui-line"><span>  坂本龍一 — 1996</span><span>04:46</span></div>
+              </div>
+            </div>
+            <div style="color:#8d96ad;font-size:10.5px;">
+              1–7 切页 · / 搜歌 · m 选音源 · : 命令 · 复用 ~/.config/rmpc/theme.ron
+            </div>
           </div>
-          <div class="pg-items">
-            <div class="pg-item"><strong>LRCLIB</strong><span>跨平台高精度毫秒级同步 LRC 歌词补全</span></div>
-            <div class="pg-item"><strong>MusicBrainz</strong><span>ISRC 指纹、编曲制作人员表（内置 1 req/s 限流保护）</span></div>
-            <div class="pg-item"><strong>Last.fm</strong><span>曲风标签、相似曲目脉络与听歌画像增强</span></div>
+          <div>
+            <h3>原生 Rust 终端客户端（m3-tui）</h3>
+            <p>写代码不想切出终端？内置基于 ratatui 与 mpv IPC 的极速 TUI，直接复用你的 rmpc 配色主题与半块真彩专辑封面。</p>
+          </div>
+        </article>
+
+        <!-- Card 5: Desktop & MPRIS -->
+        <article class="feature-card">
+          <div class="feature-visual" style="background:linear-gradient(155deg,#f7f9fc 0%,#f5f7f3 100%);justify-content:center;gap:12px;">
+            <div style="background:#ffffff;border-radius:14px;padding:14px 16px;border:1px solid rgba(0,0,0,0.06);display:flex;align-items:center;justify-content:space-between;gap:12px;">
+              <div>
+                <div style="font-size:13.5px;font-weight:600;color:#111;">Electron 40 无边框桌面壳</div>
+                <div style="font-size:12px;color:#75756f;">系统托盘常驻 · 关闭自动隐藏 · 全局媒体键</div>
+              </div>
+              <span class="p-pill blue">MPRIS D-Bus</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <span class="p-pill">mpris-bridge.py</span>
+              <span class="p-pill">Waybar / GNOME 媒体联动</span>
+              <span class="p-pill">install-linux-desktop.sh</span>
+            </div>
+          </div>
+          <div>
+            <h3>融入系统的 Electron 原生桌面端</h3>
+            <p>自带托盘控制、无边框磨砂视窗与完整 Linux MPRIS D-Bus 桥接，耳机切歌、锁屏封面与状态栏指示器天然同步。</p>
+          </div>
+        </article>
+
+        <!-- Card 6: Keyboard-First -->
+        <article class="feature-card">
+          <div class="feature-visual keycaps-visual">
+            <div class="keycap-grid">
+              <span class="keycap"><kbd>⌘K</kbd> 命令面板</span>
+              <span class="keycap"><kbd>/</kbd> 秒速搜歌</span>
+              <span class="keycap"><kbd>L</kbd> 沉浸歌词</span>
+              <span class="keycap"><kbd>Space</kbd> 播 / 停</span>
+              <span class="keycap"><kbd>Alt →</kbd> 下一首</span>
+              <span class="keycap"><kbd>⌘B</kbd> 侧边栏</span>
+            </div>
+          </div>
+          <div>
+            <h3>键盘优先，抬手即达</h3>
+            <p>整套工作台支持全键盘流转：按 ⌘K 呼出全局命令面板，按 L 展开全屏动态歌词，不用鼠标也能丝滑掌控整晚播放队列。</p>
           </div>
         </article>
       </div>
     </section>
 
-    <!-- Engineering Bento -->
-    <section id="engineering" class="section container reveal">
-      <div class="section-head">
-        <div class="section-kicker">02 · CRAFT &amp; ENGINE</div>
-        <h2 class="section-title">为久听而打磨的视觉与声学工程</h2>
-        <p class="section-sub">
-          从 GPU 片元着色器渲染的实时天空，到浏览器原生的双卡座音频管线，每一处细节都在降低打扰、放大音乐本身的在场感。
+    <!-- Section 4: Local-First & Open Source (Mirrored from Dia's "Privacy first / with you in control") -->
+    <section id="privacy" class="trust-section container reveal">
+      <h2 class="trust-title">
+        数据归你，<br />
+        <span class="serif-italic">本地优先</span>且完全开源
+      </h2>
+
+      <div class="trust-cols">
+        <p>
+          你的收藏、跨平台歌单、播放历史与平台鉴权凭据全部保存在本地 SQLite（基于 Node.js 22+ 内置 <code>node:sqlite</code>）中，不上传云端画像，也不存在商业广告或追踪埋点。
+        </p>
+        <p>
+          M3 Music 以清晰的 TypeScript Monorepo 与 Rust Cargo 工程组织，所有接口内置敏感凭据自动脱敏，三分钟就能在自己电脑或个人 VPS 上完成零外部数据库自托管。
         </p>
       </div>
 
-      <div class="bento">
-        <!-- Interactive WebGL Sky Scrubber -->
-        <article class="bento-card glass span-7">
-          <div>
-            <div class="bento-tag">HarkSkyCanvas · GLSL WebGL Shader</div>
-            <h3>跟随真实时间与气象呼吸的动态天际线</h3>
-            <p>
-              三段式瑞利/米氏散射渐变、双层透视 FBM 积云与卷云、云层遮挡的闪烁夜星、三角形胶片抖动消色带，并联动 Open-Meteo 实时云量、风速与日出日落自动切换明暗材质。
-            </p>
-          </div>
-          <div class="sky-scrubber-box">
-            <div class="sky-readout">
-              <span class="sky-clock-big mono" id="skyClockReadout">19:12</span>
-              <span class="sky-phase-name" id="skyPhaseLabel">黄昏晚霞</span>
-            </div>
-            <input
-              id="skyHourSlider"
-              class="sky-range"
-              type="range"
-              min="0"
-              max="23.9"
-              step="0.1"
-              value="19.2"
-              aria-label="拖动预览 24 小时实时天际线"
-            />
-            <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;color:var(--fg-muted);">
-              <span>00:00 星空</span>
-              <span>06:00 拂晓</span>
-              <span>12:00 晴岚</span>
-              <span>17:30 暖金</span>
-              <span>拖动直接驱动本页天空</span>
-            </div>
-          </div>
-        </article>
-
-        <!-- Dual-Deck Audio Engine -->
-        <article class="bento-card glass span-5">
-          <div>
-            <div class="bento-tag">DualDeckAudioEngine · Web Audio API</div>
-            <h3>双卡座等功率叠化引擎</h3>
-            <p>
-              同源音频支持 Deck A / Deck B 重叠等功率交叉淡化（Equal-Power Crossfade）、实时响度归一化（Compressor + Safety Limiter）、防爆音微斜坡启停，以及跨域预览流自动无损直通。
-            </p>
-          </div>
-          <div class="deck-viz">
-            <div class="deck-meter-row">
-              <span>DECK A</span>
-              <div class="deck-bar-track"><div class="deck-bar-fill" id="deckBarA" style="width:100%"></div></div>
-            </div>
-            <div class="deck-meter-row">
-              <span>DECK B</span>
-              <div class="deck-bar-track"><div class="deck-bar-fill deck-b" id="deckBarB" style="width:0%"></div></div>
-            </div>
-            <div class="deck-controls">
-              <span id="deckStatusText">Deck A 播放中 · 响度归一化已启用 (-14 LUFS)</span>
-              <button type="button" class="copy-btn" id="triggerCrossfadeBtn">触发 2.5s 叠化</button>
-            </div>
-          </div>
-        </article>
-
-        <!-- AI Music Companion -->
-        <article class="bento-card glass span-6">
-          <div>
-            <div class="bento-tag">AI Music Companion · Structured Intents</div>
-            <h3>懂上下文、能直接放歌的 AI 音乐伙伴</h3>
-            <p>
-              支持 Gemini / OpenAI 兼容接口与思考深度调节，自动感知当前播放曲目上下文，用结构化动作指令直接驱动播放、插队、建歌单与解析当前乐曲。
-            </p>
-          </div>
-          <div class="ai-chat-preview">
-            <div class="chat-bubble chat-user">外面在下雨，顺着现在这首的氛围，帮我接三首克制一点的日系夜曲。</div>
-            <div class="chat-bubble chat-agent">
-              已结合当前播放的 <strong>Aimer — Ref:rain</strong> 情绪曲线，从多源曲库挑出 3 首低饱和雨夜器乐与人声，已自动加入下一首队列。
-              <div><span class="chat-intent-pill">intent: add_to_queue · 3 tracks matched</span></div>
-            </div>
-          </div>
-        </article>
-
-        <!-- Keyboard-First & MPRIS -->
-        <article class="bento-card glass span-6">
-          <div>
-            <div class="bento-tag">Zero Friction · Desktop &amp; System Integration</div>
-            <h3>全键盘操控、命令面板与本机 MPRIS 桥接</h3>
-            <p>
-              按 <code>⌘K</code> 呼出全局命令面板，<code>/</code> 秒速聚焦检索，<code>L</code> 展开沉浸歌词全屏，<code>Space</code> / <code>← →</code> 掌控节拍。Linux 桌面端原生对接 MPRIS D-Bus，系统通知栏、Waybar 与耳机媒体键全链路同步。
-            </p>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;font-family:var(--font-mono);font-size:12px;">
-            <span class="chrome-badge">⌘K 命令面板</span>
-            <span class="chrome-badge">/ 快速搜歌</span>
-            <span class="chrome-badge">L 沉浸歌词</span>
-            <span class="chrome-badge">Alt+←/→ 切歌</span>
-            <span class="chrome-badge">MPRIS D-Bus</span>
-            <span class="chrome-badge">SQLite 零外部依赖</span>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <!-- Three Native Form Factors -->
-    <section id="clients" class="section container reveal">
-      <div class="section-head">
-        <div class="section-kicker">03 · THREE FORM FACTORS</div>
-        <h2 class="section-title">同一套核心，三种原生形态</h2>
-        <p class="section-sub">
-          无论在浏览器中随手打开、在桌面上常驻托盘，还是留在终端里敲着代码听歌，你的曲库、音源配置与歌单始终保持一致。
-        </p>
-      </div>
-
-      <div class="forms-grid">
-        <article class="form-card glass">
-          <div class="bento-tag">WEB APP · LIVE</div>
-          <h3>浏览器工作台</h3>
-          <p>React 19 + Vite 6 + Tailwind v4 构建，按需懒加载分包，单端口即可自托管部署到个人 VPS。</p>
-          <ul class="form-specs">
-            <li>在线演示：<a href="https://m3.ikkox.com/" target="_blank" rel="noopener" style="text-decoration:underline;">m3.ikkox.com ↗</a></li>
-            <li>SSE 流式并发搜索与实时去重</li>
-            <li>深浅 Hark 磨砂材质与响应式移动端适配</li>
-          </ul>
-        </article>
-
-        <article class="form-card glass">
-          <div class="bento-tag">ELECTRON 40 · DESKTOP</div>
-          <h3>原生桌面应用</h3>
-          <p>无边框透明天际窗口、关闭隐藏至托盘、全局热键与本机多媒体中心双向联动。</p>
-          <ul class="form-specs">
-            <li>内置 <code>mpris-bridge.py</code> 完整 Linux 媒体键桥接</li>
-            <li>一键安装 <code>.desktop</code> 与 <code>m3</code> 启动命令</li>
-            <li>本地 FLAC/WAV 目录扫描与 HTTP Range 206 直出</li>
-          </ul>
-        </article>
-
-        <article class="form-card glass">
-          <div class="bento-tag">RUST 2024 · RATATUI 0.29</div>
-          <h3>极速终端客户端</h3>
-          <p>原生 Rust 编写的 <code>m3-tui</code>，复刻 <code>rmpc</code> 键盘哲学，直接复用你的终端配色配置。</p>
-          <ul class="form-specs">
-            <li>读取 <code>~/.config/rmpc/theme.ron</code> 主题</li>
-            <li>内置 <code>mpv</code> IPC 音频播放与半块真彩专辑封面</li>
-            <li>零浏览器开销，SSH / Tmux 工作流无缝衔接</li>
-          </ul>
-        </article>
-      </div>
-    </section>
-
-    <!-- Quick Start & Architecture -->
-    <section id="quickstart" class="section container reveal">
-      <div class="section-head">
-        <div class="section-kicker">04 · OPEN SOURCE &amp; DEPLOY</div>
-        <h2 class="section-title">三分钟，把整座音乐中枢跑起来</h2>
-        <p class="section-sub">
-          基于 TypeScript Monorepo 与 Rust Cargo 工程组织，仅需 Node.js 22.5+（内置 SQLite）即可零外部数据库启动。
-        </p>
-      </div>
-
-      <div class="cli-panel glass">
-        <div class="cli-top">
+      <div class="cli-box">
+        <div class="cli-bar">
           <div class="cli-tabs" role="tablist">
             <button type="button" class="cli-tab active" data-cli="quick">快速启动</button>
             <button type="button" class="cli-tab" data-cli="desktop">Electron 桌面端</button>
             <button type="button" class="cli-tab" data-cli="tui">Rust 终端 TUI</button>
             <button type="button" class="cli-tab" data-cli="server">单端口自托管</button>
           </div>
-          <button type="button" class="copy-btn" id="copyCliBtn">复制命令</button>
+          <button type="button" class="cli-copy" id="cliCopyBtn">复制命令</button>
         </div>
+        <pre class="cli-pre"><code id="cliCode"></code></pre>
+      </div>
+    </section>
 
-        <div class="cli-code-wrap">
-          <pre><code id="cliCodeBlock"></code></pre>
-        </div>
-
-        <div class="arch-strip">
-          <div class="arch-pill">
-            <code>packages/shared</code>
-            <span>领域模型、LRC 解析与标准化</span>
-          </div>
-          <div class="arch-pill">
-            <code>apps/server</code>
-            <span>Hono API、12 音源聚合与 SQLite</span>
-          </div>
-          <div class="arch-pill">
-            <code>apps/web</code>
-            <span>Hark 天际 UI 与双卡座音频引擎</span>
-          </div>
-          <div class="arch-pill">
-            <code>apps/desktop</code>
-            <span>Electron 桌面壳与 MPRIS 桥接</span>
-          </div>
-          <div class="arch-pill">
-            <code>apps/tui</code>
-            <span>Rust ratatui 终端客户端</span>
-          </div>
+    <!-- Section 5: Closing Aurora CTA ("Ready for a better day?") -->
+    <section class="cta-wrap container reveal">
+      <div class="cta-banner">
+        <h2>准备好换一种<span class="serif-italic">听歌方式</span>了吗？</h2>
+        <p>直接打开在线工作台试听，或克隆开源代码把整座音乐中枢跑在自己的设备上。</p>
+        <div class="hero-actions" style="margin-bottom:0;">
+          <a class="btn btn-black-lg" href="https://m3.ikkox.com/" target="_blank" rel="noopener">
+            立即打开 m3.ikkox.com ↗
+          </a>
+          <a class="btn btn-soft" href="https://github.com/DntRain/M3Music" target="_blank" rel="noopener">
+            Star on GitHub
+          </a>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="footer container">
-    <div class="footer-inner glass-thin">
-      <div class="brand">
-        <img class="brand-icon" src="./favicon.svg" alt="" />
+  <!-- Calm Dia-style Multi-Column Footer -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
         <div>
-          <div class="brand-wordmark" style="font-size:20px;">m3 music</div>
-          <div style="font-size:12px;color:var(--fg-muted);">Crafted by DontRain · Open Source Music Hub</div>
+          <a class="brand" href="#top" style="margin-bottom:12px;">
+            <img class="brand-icon" src="./favicon.svg" alt="" />
+            <span class="brand-name">M3 Music</span>
+          </a>
+          <p style="margin:0;max-width:260px;font-size:13.5px;color:#75756f;">
+            一座跨越十二音源的天际音乐中枢。Web、桌面与终端，共享同一份宁静秩序。
+          </p>
+        </div>
+
+        <div class="footer-col">
+          <h4>产品</h4>
+          <ul>
+            <li><a href="https://m3.ikkox.com/" target="_blank" rel="noopener">Web 在线工作台</a></li>
+            <li><a href="#features">Electron 桌面端</a></li>
+            <li><a href="#features">Rust 终端 TUI</a></li>
+            <li><a href="#privacy">自托管指南</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4>架构</h4>
+          <ul>
+            <li><a href="#story">SourceModelPicker</a></li>
+            <li><a href="#features">Dual-Deck 音频引擎</a></li>
+            <li><a href="#features">HarkSkyCanvas</a></li>
+            <li><a href="#story">AI 音乐伙伴</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4>链接</h4>
+          <ul>
+            <li><a href="https://github.com/DntRain/M3Music" target="_blank" rel="noopener">GitHub 仓库</a></li>
+            <li><a href="https://ikkox.com/">DONT RAIN 主站</a></li>
+            <li><a href="https://ikkox.com/aokohub/">AokoHub</a></li>
+          </ul>
         </div>
       </div>
 
-      <div class="footer-links">
-        <a href="https://m3.ikkox.com/" target="_blank" rel="noopener">在线应用 ↗</a>
-        <a href="https://github.com/DntRain/M3Music" target="_blank" rel="noopener">GitHub 仓库 ↗</a>
-        <a href="https://ikkox.com/">返回 DONT RAIN 主站</a>
+      <div class="footer-bottom">
+        <span>Designed and Built by DontRain</span>
+        <span>M3 Music · Open Source</span>
       </div>
     </div>
   </footer>
 
-  <script src="./sky.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
