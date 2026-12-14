@@ -20,31 +20,28 @@
     0 18px 46px -22px rgba(17, 24, 39, 0.09),
     0 0 0 1px rgba(0, 0, 0, 0.055);
 
-  /* English Rounded Display (Quicksand + Nunito) harmonized with 幼圆 / Rounded CJK */
+  /* Matched to AokoHub: Nunito (400-700) + YouYuan / Yuanti + rounded CJK fallback */
   --font-display:
-    'Quicksand',
     'Nunito',
     'YouYuan',
     '幼圆',
-    'Yuanti SC',
     'STYuanti',
-    '华文圆体',
+    'Yuanti SC',
+    'Hiragino Maru Gothic ProN',
     'Huninn',
     'Zen Maru Gothic',
     ui-rounded,
     sans-serif;
 
-  /* Body Rounded Stack (YouYuan / Huninn + Quicksand Latin) */
   --font-round:
-    'Quicksand',
+    'Nunito',
     'YouYuan',
     '幼圆',
-    'Yuanti SC',
     'STYuanti',
-    '华文圆体',
+    'Yuanti SC',
+    'Hiragino Maru Gothic ProN',
     'Huninn',
     'Zen Maru Gothic',
-    'Nunito',
     ui-rounded,
     sans-serif;
 
