@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import type {
   AiChatActionDirective,
@@ -839,7 +841,7 @@ async function callOpenAiCompat(
 }
 
 function resolveAgyBinary(): string {
-  const localBin = '/home/DontRain/.local/bin/agy';
+  const localBin = path.join(os.homedir(), '.local', 'bin', 'agy');
   if (fs.existsSync(localBin)) return localBin;
   return 'agy';
 }

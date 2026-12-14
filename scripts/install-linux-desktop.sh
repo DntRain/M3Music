@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="/home/DontRain/Projects/m3"
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 BIN_DIR="$HOME/.local/bin"
 APP_DIR="$HOME/.local/share/applications"
 ICON_PNG_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
@@ -15,13 +15,13 @@ ln -sfn "$ROOT/scripts/m3-launch.sh" "$BIN_DIR/m3"
 cp "$ROOT/apps/desktop/assets/icon.png" "$ICON_PNG_DIR/m3-music.png"
 cp "$ROOT/apps/desktop/assets/m3-icon.svg" "$ICON_SVG_DIR/m3-music.svg"
 
-cat > "$APP_DIR/m3-music.desktop" <<'EOF'
+cat > "$APP_DIR/m3-music.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=M3 Music
 GenericName=Multi-Platform Music Hub
 Comment=Unified music player for YouTube Music, QQ Music, Apple Music, Bilibili & Local Audio
-Exec=/home/DontRain/.local/bin/m3 %U
+Exec=$BIN_DIR/m3 %U
 Icon=m3-music
 Terminal=false
 StartupWMClass=@m3/desktop
@@ -31,7 +31,7 @@ Actions=ToggleWindow;PlayPause;Next;Previous;
 
 [Desktop Action ToggleWindow]
 Name=显示 / 隐藏 M3
-Exec=/home/DontRain/.local/bin/m3 --toggle
+Exec=$BIN_DIR/m3 --toggle
 
 [Desktop Action PlayPause]
 Name=播放 / 暂停
