@@ -1,3 +1,4 @@
+import { tr } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import {
   Cloud,
@@ -64,10 +65,10 @@ export function CommandPalette({
   } = usePlayer();
 
   const PLAY_MODE_LABELS: Record<string, string> = {
-    order: '顺序播放',
-    'repeat-all': '列表循环',
-    'repeat-one': '单曲循环',
-    shuffle: '随机播放',
+    order: tr('顺序播放'),
+    'repeat-all': tr('列表循环'),
+    'repeat-one': tr('单曲循环'),
+    shuffle: tr('随机播放'),
   };
   const [input, setInput] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -94,7 +95,7 @@ export function CommandPalette({
   const commands = [
     {
       id: 'nav_new',
-      label: '新会话',
+      label: tr('新会话'),
       icon: SquarePen,
       run: onNewSearch,
     },
@@ -105,56 +106,62 @@ export function CommandPalette({
       run: onOpenAiChat,
     },
     {
+      id: 'nav_radio',
+      label: tr('Aoko Radio · 私人漫游'),
+      icon: Radio,
+      run: () => onSelectTab('radio'),
+    },
+    {
       id: 'nav_recommend',
-      label: '推荐',
+      label: tr('推荐'),
       icon: Compass,
       run: () => onSelectTab('recommend'),
     },
     {
       id: 'nav_cloud_playlists',
-      label: '云端',
+      label: tr('云端'),
       icon: Cloud,
       run: onOpenCloudPlaylists,
     },
     {
       id: 'nav_saved',
-      label: '收藏',
+      label: tr('收藏'),
       icon: Heart,
       run: () => onOpenLibraryTab('saved'),
     },
     {
       id: 'nav_local',
-      label: '本地',
+      label: tr('本地'),
       icon: HardDrive,
       run: () => onOpenLibraryTab('local'),
     },
     {
       id: 'nav_history',
-      label: '最近',
+      label: tr('最近'),
       icon: History,
       run: () => onSelectTab('history'),
     },
     {
       id: 'nav_settings',
-      label: '设置',
+      label: tr('设置'),
       icon: Settings,
       run: () => onOpenSettings('providers'),
     },
     {
       id: 'nav_ai_settings',
-      label: 'AI 设置',
+      label: tr('AI 设置'),
       icon: Sparkles,
       run: () => onOpenSettings('ai'),
     },
     {
       id: 'nav_bridge',
-      label: '本机桥接',
+      label: tr('本机桥接'),
       icon: Radio,
       run: () => onOpenSettings('bridge'),
     },
     {
       id: 'act_scan',
-      label: '扫描',
+      label: tr('扫描'),
       icon: FolderSearch,
       run: () => {
         onScanLocal();
@@ -163,13 +170,13 @@ export function CommandPalette({
     },
     {
       id: 'act_mode',
-      label: `播放模式: ${PLAY_MODE_LABELS[playMode] ?? playMode}`,
+      label: tr('播放模式: {0}', PLAY_MODE_LABELS[playMode] ?? playMode),
       icon: Repeat,
       run: cyclePlayMode,
     },
     {
       id: 'act_theme',
-      label: theme === 'dark' ? '浅色主题' : '深色主题',
+      label: theme === 'dark' ? tr('浅色主题') : tr('深色主题'),
       icon: theme === 'dark' ? Sun : Moon,
       run: onToggleTheme,
     },
@@ -189,19 +196,19 @@ export function CommandPalette({
         : []),
       {
         id: 'act_play',
-        label: `${isPlaying ? '暂停' : '播放'}: ${activeTrack.title}`,
+        label: `${isPlaying ? tr('暂停') : tr('播放')}: ${activeTrack.title}`,
         icon: isPlaying ? Pause : Play,
         run: togglePlay,
       },
       {
         id: 'act_prev',
-        label: '上一首',
+        label: tr('上一首'),
         icon: SkipBack,
         run: prevTrack,
       },
       {
         id: 'act_next',
-        label: '下一首',
+        label: tr('下一首'),
         icon: SkipForward,
         run: nextTrack,
       },
@@ -274,7 +281,7 @@ export function CommandPalette({
                 setSelectedIndex((prev) => (prev - 1 + totalItems) % totalItems);
               }
             }}
-            placeholder="搜索歌曲或输入命令..."
+            placeholder={tr('搜索歌曲或输入命令...')}
             className="flex-1 bg-transparent text-[13.5px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
           />
           <kbd className="px-2 py-0.5 text-[10px] font-mono rounded-full bg-[var(--foreground)]/[0.06] text-[var(--muted-foreground)]">
@@ -295,7 +302,7 @@ export function CommandPalette({
               }`}
             >
               <Search size={13} className="text-[var(--muted-foreground)]" />
-              <span>搜索 “{trimmed}”</span>
+              <span>{tr('搜索 “')}{trimmed}”</span>
             </button>
           )}
 

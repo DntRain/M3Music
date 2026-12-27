@@ -1,7 +1,8 @@
+import { currentLyricIndex } from '../lib/lyrics';
+import { tr, trackCount } from '../lib/i18n';
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type MutableRefObject,
@@ -33,6 +34,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Volume,
   Volume1,
   Volume2,
   VolumeX,
@@ -46,10 +48,11 @@ import type {
   SourceVariant,
   TrackDossier,
 } from '@m3/shared';
-import { usePlayer } from '../contexts/PlayerContext';
+import { usePlayer, usePlayerTime } from '../contexts/PlayerContext';
 import { PROVIDER_UI_META, formatDuration, proxyImageUrl } from '../lib/api';
 import { useCoverPalette, type RgbColor } from '../lib/palette';
 import { CoverArt } from './CoverArt';
+import { ProviderIcon } from './ProviderIcon';
 
 type CiderLayoutStyle = 'split' | 'centered';
 type CiderBgMode = 'mesh' | 'artwork' | 'solid';
@@ -155,7 +158,6 @@ export function NowPlayingOverlay({
   onClose,
   dossier,
   dossierLoading,
-  onEnsureDossier,
   isSaved,
   onToggleSave,
   onAskAi,
@@ -165,7 +167,6 @@ export function NowPlayingOverlay({
   onClose: () => void;
   dossier: TrackDossier | null;
   dossierLoading: boolean;
-  onEnsureDossier: (track: CanonicalTrack) => void;
   isSaved: boolean;
   onToggleSave: (track: CanonicalTrack) => void;
   onAskAi: (track: CanonicalTrack) => void;
@@ -174,23 +175,18 @@ export function NowPlayingOverlay({
     activeTrack,
     activeVariant,
     isPlaying,
-    currentTimeMs,
-    durationMs,
-    volume,
-    muted,
     playMode,
     queue,
     playTrack,
     switchSource,
     togglePlay,
     seekTo,
-    setVolume,
-    toggleMute,
     setPlayMode,
     nextTrack,
     prevTrack,
     removeQueueItem,
   } = usePlayer();
+  const { currentTimeMs, durationMs } = usePlayerTime();
 
   const [prefs, setPrefs] = useState<ImmersivePrefs>(loadImmersivePrefs);
   const [rightPane, setRightPane] = useState<RightPane>('lyrics');
@@ -206,7 +202,6 @@ export function NowPlayingOverlay({
     ratio: number;
     ms: number;
   } | null>(null);
-  const [volDragging, setVolDragging] = useState(false);
   const [userScrollingLyrics, setUserScrollingLyrics] = useState(false);
 
   const lyricsContainerRef = useRef<HTMLDivElement | null>(null);
@@ -215,7 +210,6 @@ export function NowPlayingOverlay({
   const idleTimerRef = useRef<number | null>(null);
   const userScrollTimerRef = useRef<number | null>(null);
   const scrubDraggingRef = useRef(false);
-  const volDraggingRef = useRef(false);
 
   const lyricsList =
     dossier?.track.canonicalId === activeTrack?.canonicalId
@@ -237,22 +231,6 @@ export function NowPlayingOverlay({
       setRightPane('lyrics');
     }
   }, [open, compactMode, rightPane]);
-
-  useEffect(() => {
-    if (!open || !activeTrack) return;
-    if (
-      dossier?.track.canonicalId !== activeTrack.canonicalId &&
-      !dossierLoading
-    ) {
-      onEnsureDossier(activeTrack);
-    }
-  }, [
-    open,
-    activeTrack,
-    dossier?.track.canonicalId,
-    dossierLoading,
-    onEnsureDossier,
-  ]);
 
   useEffect(() => {
     if (scrollAnimRef.current !== null) {
@@ -391,17 +369,7 @@ export function NowPlayingOverlay({
 
   const adjustedMs = currentTimeMs + offsetMs;
 
-  const activeLineIndex = useMemo(() => {
-    if (!activeBundle?.synced) return -1;
-    let idx = -1;
-    for (let i = 0; i < activeBundle.lines.length; i += 1) {
-      const t = activeBundle.lines[i].timeMs;
-      if (t !== undefined && t <= adjustedMs) {
-        idx = i;
-      }
-    }
-    return idx;
-  }, [activeBundle, adjustedMs]);
+  const activeLineIndex = currentLyricIndex(activeBundle, adjustedMs);
 
   const lyricsPaneActive =
     open &&
@@ -515,10 +483,6 @@ export function NowPlayingOverlay({
   const remainingMs =
     durationMs > 0 ? Math.max(0, durationMs - displayCurrentMs) : 0;
 
-  const effectiveVol = muted ? 0 : volume;
-  const VolIcon =
-    effectiveVol <= 0.01 ? VolumeX : effectiveVol < 0.5 ? Volume1 : Volume2;
-
   const isShuffle = playMode === 'shuffle';
   const isRepeat = playMode === 'repeat-all' || playMode === 'repeat-one';
   const RepeatIcon = playMode === 'repeat-one' ? Repeat1 : Repeat;
@@ -576,28 +540,6 @@ export function NowPlayingOverlay({
       seekTo(Math.round(ratio * durationMs));
     }
     setScrubRatio(null);
-  };
-
-  const handleVolumePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const ratio = ratioFromPointer(e);
-    e.currentTarget.setPointerCapture(e.pointerId);
-    volDraggingRef.current = true;
-    setVolDragging(true);
-    setVolume(ratio);
-  };
-
-  const handleVolumePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!volDraggingRef.current) return;
-    setVolume(ratioFromPointer(e));
-  };
-
-  const handleVolumePointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!volDraggingRef.current) return;
-    volDraggingRef.current = false;
-    setVolDragging(false);
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
   };
 
   const toggleSplitPane = (pane: Exclude<RightPane, 'none'>) => {
@@ -711,9 +653,9 @@ export function NowPlayingOverlay({
       {/* Minimal Auto-Hiding Top Chrome (No Tabs, No Pills) */}
       <header
         style={{
-          paddingRight: 'max(1.25rem, var(--workspace-native-controls-inset))',
+          paddingRight: 'max(var(--workspace-edge), var(--workspace-native-controls-inset))',
         }}
-        className={`absolute top-0 inset-x-0 z-20 h-14 px-5 flex items-center justify-between drag-region transition-opacity duration-500 ${
+        className={`absolute top-0 inset-x-0 z-20 p-[var(--workspace-edge)] flex items-center justify-between drag-region transition-opacity duration-500 ${
           isIdle ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
@@ -721,7 +663,7 @@ export function NowPlayingOverlay({
           <button
             type="button"
             onClick={onClose}
-            title="退出沉浸模式 (Esc)"
+            title={tr('退出沉浸模式 (Esc)')}
             className="h-9 w-9 rounded-full flex items-center justify-center text-white/65 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
           >
             <ChevronDown size={20} />
@@ -730,7 +672,7 @@ export function NowPlayingOverlay({
           <button
             type="button"
             onClick={toggleFullscreen}
-            title={isFullscreen ? '退出全屏 (F)' : '全屏 (F)'}
+            title={isFullscreen ? tr('退出全屏 (F)') : tr('全屏 (F)')}
             className="h-9 w-9 rounded-full flex items-center justify-center text-white/55 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
           >
             {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
@@ -766,7 +708,7 @@ export function NowPlayingOverlay({
             <div
               className={
                 compactMode
-                  ? 'fixed bottom-22 right-5 left-5 sm:left-auto sm:w-[348px] max-h-[calc(100dvh-116px)] overflow-y-auto m3-no-scrollbar z-40 rounded-[22px] m3-cider-popover p-5 flex flex-col items-start m3-stage-enter'
+                  ? 'fixed bottom-22 right-5 left-5 sm:left-auto sm:w-[348px] max-h-[calc(100dvh-116px)] overflow-y-auto m3-no-scrollbar z-40 rounded-[22px] m3-cider-glass p-5 flex flex-col items-start m3-stage-enter'
                   : `shrink-0 flex flex-col items-center lg:items-start transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       hasRightStage
                         ? 'w-[min(82vw,340px)] sm:w-[min(42vh,380px)] lg:w-[clamp(300px,33vw,430px)] lg:max-w-[46vh]'
@@ -807,7 +749,7 @@ export function NowPlayingOverlay({
                   <button
                     type="button"
                     onClick={() => onToggleSave(activeTrack)}
-                    title={isSaved ? '取消收藏' : '收藏'}
+                    title={isSaved ? tr('取消收藏') : tr('收藏')}
                     className={`h-8 w-8 rounded-full flex items-center justify-center hover:bg-white/12 cursor-pointer transition-colors ${
                       isSaved
                         ? 'text-rose-400'
@@ -824,7 +766,7 @@ export function NowPlayingOverlay({
                       setSettingsMenuOpen(false);
                       setTrackMenuOpen((v) => !v);
                     }}
-                    title="更多操作与音源"
+                    title={tr('更多操作与音源')}
                     className={`h-8 w-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                       trackMenuOpen
                         ? 'bg-white/22 text-white'
@@ -923,7 +865,7 @@ export function NowPlayingOverlay({
                 <button
                   type="button"
                   onClick={toggleShuffle}
-                  title={isShuffle ? '关闭随机播放' : '随机播放'}
+                  title={isShuffle ? tr('关闭随机播放') : tr('随机播放')}
                   className={`relative h-9 w-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                     isShuffle
                       ? 'text-white'
@@ -941,7 +883,7 @@ export function NowPlayingOverlay({
                     type="button"
                     onClick={prevTrack}
                     disabled={queue.length === 0}
-                    title="上一首"
+                    title={tr('上一首')}
                     className="h-11 w-11 rounded-full flex items-center justify-center text-white/88 hover:text-white hover:bg-white/10 active:scale-90 disabled:opacity-25 cursor-pointer transition-all"
                   >
                     <SkipBack size={25} fill="currentColor" />
@@ -950,7 +892,7 @@ export function NowPlayingOverlay({
                   <button
                     type="button"
                     onClick={togglePlay}
-                    title={isPlaying ? '暂停 (Space)' : '播放 (Space)'}
+                    title={isPlaying ? tr('暂停 (Space)') : tr('播放 (Space)')}
                     className="h-14 w-14 rounded-full flex items-center justify-center text-white hover:bg-white/10 active:scale-90 cursor-pointer transition-all"
                   >
                     {isPlaying ? (
@@ -964,7 +906,7 @@ export function NowPlayingOverlay({
                     type="button"
                     onClick={nextTrack}
                     disabled={queue.length === 0}
-                    title="下一首"
+                    title={tr('下一首')}
                     className="h-11 w-11 rounded-full flex items-center justify-center text-white/88 hover:text-white hover:bg-white/10 active:scale-90 disabled:opacity-25 cursor-pointer transition-all"
                   >
                     <SkipForward size={25} fill="currentColor" />
@@ -976,10 +918,10 @@ export function NowPlayingOverlay({
                   onClick={cycleRepeat}
                   title={
                     playMode === 'repeat-one'
-                      ? '单曲循环'
+                      ? tr('单曲循环')
                       : playMode === 'repeat-all'
-                        ? '列表循环'
-                        : '开启循环播放'
+                        ? tr('列表循环')
+                        : tr('开启循环播放')
                   }
                   className={`relative h-9 w-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                     isRepeat
@@ -994,53 +936,13 @@ export function NowPlayingOverlay({
                 </button>
               </div>
 
-              {/* Elastic Volume Bar */}
-              <div className="w-full mt-3.5 flex items-center gap-3 text-white/46">
-                <button
-                  type="button"
-                  onClick={toggleMute}
-                  title={muted ? '取消静音 (M)' : '静音 (M)'}
-                  className="p-1 hover:text-white cursor-pointer transition-colors shrink-0"
-                >
-                  <VolIcon size={14} />
-                </button>
-
-                <div
-                  onPointerDown={handleVolumePointerDown}
-                  onPointerMove={handleVolumePointerMove}
-                  onPointerUp={handleVolumePointerEnd}
-                  onPointerCancel={handleVolumePointerEnd}
-                  className="relative flex-1 h-5 flex items-center cursor-pointer group/vol touch-none"
-                >
-                  <div
-                    className={`w-full rounded-full bg-white/20 overflow-hidden transition-[height] duration-150 ${
-                      volDragging ? 'h-[7px]' : 'h-[4px] group-hover/vol:h-[7px]'
-                    }`}
-                  >
-                    <div
-                      className="h-full bg-white/85 rounded-full"
-                      style={{ width: `${Math.round(effectiveVol * 100)}%` }}
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setVolume(1)}
-                  title="最大音量"
-                  className="p-1 text-white/35 hover:text-white cursor-pointer transition-colors shrink-0"
-                >
-                  <Volume2 size={14} />
-                </button>
-              </div>
-
               {/* Bottom Cider Utility Icon Bar */}
-              <div className="relative mt-5 w-full flex items-center justify-center gap-5">
+              <div className="relative mt-5 w-full flex items-center justify-center gap-[min(2vw,1.25rem)]">
                 <button
                   type="button"
                   onClick={() => toggleSplitPane('lyrics')}
-                  title="歌词"
-                  className={`h-9 w-9 rounded-lg flex items-center justify-center cursor-pointer transition-all ${
+                  title={tr('歌词')}
+                  className={`h-9 w-9 rounded-full flex items-center justify-center cursor-pointer transition-all ${
                     rightPane === 'lyrics'
                       ? 'bg-white/16 text-white'
                       : 'text-white/44 hover:text-white/90 hover:bg-white/8'
@@ -1052,8 +954,8 @@ export function NowPlayingOverlay({
                 <button
                   type="button"
                   onClick={() => toggleSplitPane('queue')}
-                  title="播放队列"
-                  className={`h-9 w-9 rounded-lg flex items-center justify-center cursor-pointer transition-all ${
+                  title={tr('播放队列')}
+                  className={`h-9 w-9 rounded-full flex items-center justify-center cursor-pointer transition-all ${
                     rightPane === 'queue'
                       ? 'bg-white/16 text-white'
                       : 'text-white/44 hover:text-white/90 hover:bg-white/8'
@@ -1065,8 +967,8 @@ export function NowPlayingOverlay({
                 <button
                   type="button"
                   onClick={() => toggleSplitPane('info')}
-                  title="歌曲信息与制作"
-                  className={`h-9 w-9 rounded-lg flex items-center justify-center cursor-pointer transition-all ${
+                  title={tr('歌曲信息与制作')}
+                  className={`h-9 w-9 rounded-full flex items-center justify-center cursor-pointer transition-all ${
                     rightPane === 'info'
                       ? 'bg-white/16 text-white'
                       : 'text-white/44 hover:text-white/90 hover:bg-white/8'
@@ -1075,6 +977,8 @@ export function NowPlayingOverlay({
                   <Info size={17} />
                 </button>
 
+                <ImmersiveVolumeButton />
+
                 <button
                   type="button"
                   data-cider-trigger
@@ -1082,8 +986,8 @@ export function NowPlayingOverlay({
                     setTrackMenuOpen(false);
                     setSettingsMenuOpen((v) => !v);
                   }}
-                  title="沉浸视图设置"
-                  className={`h-9 w-9 rounded-lg flex items-center justify-center cursor-pointer transition-all ${
+                  title={tr('沉浸视图设置')}
+                  className={`h-9 w-9 rounded-full flex items-center justify-center cursor-pointer transition-all ${
                     settingsMenuOpen
                       ? 'bg-white/16 text-white'
                       : 'text-white/44 hover:text-white/90 hover:bg-white/8'
@@ -1160,7 +1064,7 @@ export function NowPlayingOverlay({
                       onClick={() => setRightPane('info')}
                       className="mt-4 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/18 text-xs font-medium text-white/80 cursor-pointer transition-colors"
                     >
-                      查看歌曲信息与制作
+                      {tr('查看歌曲信息与制作')}
                     </button>
                   }
                 />
@@ -1171,16 +1075,16 @@ export function NowPlayingOverlay({
               <div className="h-full flex-1 min-w-0 w-full max-w-[540px] pt-16 pb-10 flex flex-col">
                 <div className="pb-4 flex items-baseline justify-between shrink-0">
                   <h2 className="text-[22px] font-bold tracking-tight text-white">
-                    接下来播放
+                    {tr('接下来播放')}
                   </h2>
                   <span className="text-xs font-medium text-white/45 tabular-nums">
-                    {queue.length} 首
+                    {trackCount(queue.length)}
                   </span>
                 </div>
 
                 {queue.length === 0 ? (
                   <div className="flex-1 flex items-center justify-center text-sm text-white/45">
-                    播放队列为空
+                    {tr('播放队列为空')}
                   </div>
                 ) : (
                   <div className="flex-1 overflow-y-auto pr-1 space-y-1">
@@ -1236,7 +1140,7 @@ export function NowPlayingOverlay({
                               e.stopPropagation();
                               removeQueueItem(idx);
                             }}
-                            title="移出队列"
+                            title={tr('移出队列')}
                             className="p-1.5 rounded-md opacity-0 group-hover:opacity-100 text-white/50 hover:text-rose-300 cursor-pointer transition-opacity"
                           >
                             <Trash2 size={13} />
@@ -1290,14 +1194,14 @@ export function NowPlayingOverlay({
                   }}
                   className="mt-4 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/18 text-xs font-medium text-white/80 cursor-pointer transition-colors"
                 >
-                  切回分栏查看详情
+                  {tr('切回分栏查看详情')}
                 </button>
               }
             />
           </div>
 
           <div
-            className={`m3-cider-mini-dock fixed bottom-6 left-1/2 -translate-x-1/2 z-20 w-[min(92vw,720px)] px-4 py-3 rounded-2xl transition-opacity duration-500 ${
+            className={`m3-cider-glass fixed bottom-6 left-1/2 -translate-x-1/2 z-20 w-[min(92vw,720px)] px-4 py-3 rounded-2xl transition-opacity duration-500 ${
               isIdle
                 ? 'opacity-30 hover:opacity-100 focus-within:opacity-100'
                 : 'opacity-100'
@@ -1324,7 +1228,7 @@ export function NowPlayingOverlay({
                 <button
                   type="button"
                   onClick={() => onToggleSave(activeTrack)}
-                  title={isSaved ? '取消收藏' : '收藏'}
+                  title={isSaved ? tr('取消收藏') : tr('收藏')}
                   className={`h-8 w-8 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer shrink-0 transition-colors ${
                     isSaved
                       ? 'text-rose-400'
@@ -1397,8 +1301,9 @@ export function NowPlayingOverlay({
                 </div>
               </div>
 
-              {/* Right: Queue & Settings */}
+              {/* Right: Volume, Queue & Settings */}
               <div className="flex items-center justify-end gap-1.5 flex-1">
+                <ImmersiveVolumeButton mini />
                 <button
                   type="button"
                   onClick={() => {
@@ -1406,8 +1311,8 @@ export function NowPlayingOverlay({
                     setPrefs((p) => ({ ...p, layoutStyle: 'split' }));
                     setRightPane('queue');
                   }}
-                  title="切换分栏队列"
-                  className="h-8 w-8 rounded-lg flex items-center justify-center text-white/55 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+                  title={tr('切换分栏队列')}
+                  className="h-8 w-8 rounded-full flex items-center justify-center text-white/55 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
                 >
                   <ListMusic size={16} />
                 </button>
@@ -1416,8 +1321,8 @@ export function NowPlayingOverlay({
                   type="button"
                   data-cider-trigger
                   onClick={() => setSettingsMenuOpen((v) => !v)}
-                  title="沉浸视图设置"
-                  className={`h-8 w-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                  title={tr('沉浸视图设置')}
+                  className={`h-8 w-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                     settingsMenuOpen
                       ? 'bg-white/18 text-white'
                       : 'text-white/55 hover:text-white hover:bg-white/10'
@@ -1479,8 +1384,8 @@ export function NowPlayingOverlay({
             setTrackMenuOpen(false);
             setSettingsMenuOpen(false);
           }}
-          title={compactDeckOpen ? '收起播放信息' : '展开播放信息与控制'}
-          className="fixed bottom-6 right-6 z-40 h-13 w-13 rounded-full overflow-hidden ring-1 ring-white/25 bg-black/45 backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.45)] flex items-center justify-center cursor-pointer m3-press transition-all hover:ring-white/45"
+          title={compactDeckOpen ? tr('收起播放信息') : tr('展开播放信息与控制')}
+          className="fixed bottom-[var(--workspace-edge)] right-[var(--workspace-edge)] z-40 h-13 w-13 rounded-full overflow-hidden ring-1 ring-white/25 bg-black/45 backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.45)] flex items-center justify-center cursor-pointer m3-press transition-all hover:ring-white/45"
         >
           {compactDeckOpen ? (
             <X size={20} className="text-white" />
@@ -1507,6 +1412,51 @@ export function NowPlayingOverlay({
         </button>
       )}
     </div>
+  );
+}
+
+function ImmersiveVolumeButton({ mini = false }: { mini?: boolean }) {
+  const { volume, muted, setVolume, toggleMute } = usePlayer();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const percent = muted ? 0 : Math.round(volume * 100);
+  const Icon = percent === 0 ? VolumeX : percent < 34 ? Volume : percent < 67 ? Volume1 : Volume2;
+
+  // Consume the wheel here so changing volume never scrolls the compact player.
+  useEffect(() => {
+    const button = buttonRef.current;
+    if (!button) return;
+    let level = percent;
+    const adjust = (event: WheelEvent) => {
+      if (!event.deltaY || event.ctrlKey) return;
+      event.preventDefault();
+      const step = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
+        ? Math.min(5, Math.ceil(Math.abs(event.deltaY) / 20))
+        : 5;
+      const next = Math.max(0, Math.min(100, level - Math.sign(event.deltaY) * step));
+      if (next === level) return;
+      level = next;
+      setVolume(level / 100);
+    };
+    button.addEventListener('wheel', adjust, { passive: false });
+    return () => button.removeEventListener('wheel', adjust);
+  }, [percent, setVolume]);
+
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      aria-label={`${tr('音量 {0}% (滚轮调节)', percent)} · ${percent ? tr('静音 (M)') : tr('取消静音 (M)')}`}
+      onClick={() => volume === 0 ? setVolume(0.05) : toggleMute()}
+      className={`group/volume relative shrink-0 rounded-full flex items-center justify-center text-white/65 hover:text-white hover:bg-white/10 cursor-pointer transition-colors ${mini ? 'size-8' : 'size-9'}`}
+    >
+      <Icon size={mini ? 16 : 17} />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-full mb-1 rounded-full bg-black/80 px-2 py-1 text-[11px] tabular-nums text-white opacity-0 group-hover/volume:opacity-100 group-focus-visible/volume:opacity-100 transition-opacity"
+      >
+        {percent}%
+      </span>
+    </button>
   );
 }
 
@@ -1560,7 +1510,7 @@ function CiderLyricsStage({
         }`}
       >
         <Music size={34} className="text-white/24 mb-3" />
-        <div className="text-xl font-semibold text-white/55">暂无歌词</div>
+        <div className="text-xl font-semibold text-white/55">{tr('暂无歌词')}</div>
         <div className="text-xs text-white/36 mt-1.5 truncate max-w-full">
           {activeTrack.title} · {activeTrack.artists.join(' / ')}
         </div>
@@ -1597,7 +1547,7 @@ function CiderLyricsStage({
               className={`m3-cider-interlude-dots ${
                 !isPlaying ? 'm3-cider-paused' : ''
               }`}
-              aria-label="前奏"
+              aria-label={tr('前奏')}
             >
               <span />
               <span />
@@ -1719,7 +1669,7 @@ function CiderLyricsStage({
                     className={`m3-cider-interlude-dots ${
                       !isPlaying ? 'm3-cider-paused' : ''
                     }`}
-                    aria-label="间奏"
+                    aria-label={tr('间奏')}
                   >
                     <span />
                     <span />
@@ -1744,7 +1694,7 @@ function CiderLyricsStage({
             className="pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/24 backdrop-blur-md border border-white/15 text-xs font-medium text-white shadow-lg cursor-pointer transition-colors"
           >
             <RotateCcw size={12} />
-            <span>回到当前歌词</span>
+            <span>{tr('回到当前歌词')}</span>
           </button>
         </div>
       )}
@@ -1798,13 +1748,13 @@ function CiderSettingsPopover({
       }`}
     >
       <div className="space-y-1.5">
-        <div className="text-[11px] font-medium text-white/48">视图布局</div>
+        <div className="text-[11px] font-medium text-white/75">{tr('视图布局')}</div>
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/8">
           {(
             [
-              { id: 'split', label: '分栏' },
-              { id: 'centered', label: '居中歌词' },
-              { id: 'artwork-only', label: '极简封面' },
+              { id: 'split', label: tr('分栏') },
+              { id: 'centered', label: tr('居中歌词') },
+              { id: 'artwork-only', label: tr('极简封面') },
             ] as const
           ).map((item) => {
             const active = activeLayoutMode === item.id;
@@ -1815,8 +1765,8 @@ function CiderSettingsPopover({
                 onClick={() => onSelectLayout(item.id)}
                 className={`py-1.5 rounded-lg text-[11.5px] font-medium cursor-pointer transition-all ${
                   active
-                    ? 'bg-white/22 text-white shadow-sm'
-                    : 'text-white/58 hover:text-white'
+                    ? 'bg-white/24 text-white shadow-sm'
+                    : 'text-white/80 hover:text-white'
                 }`}
               >
                 {item.label}
@@ -1827,13 +1777,13 @@ function CiderSettingsPopover({
       </div>
 
       <div className="space-y-1.5">
-        <div className="text-[11px] font-medium text-white/48">动态背景</div>
+        <div className="text-[11px] font-medium text-white/75">{tr('动态背景')}</div>
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/8">
           {(
             [
-              { id: 'mesh', label: '流体极光' },
-              { id: 'artwork', label: '动态封面' },
-              { id: 'solid', label: '极简纯色' },
+              { id: 'mesh', label: tr('流体极光') },
+              { id: 'artwork', label: tr('动态封面') },
+              { id: 'solid', label: tr('极简纯色') },
             ] as const
           ).map((item) => {
             const active = prefs.bgMode === item.id;
@@ -1844,8 +1794,8 @@ function CiderSettingsPopover({
                 onClick={() => onSelectBg(item.id)}
                 className={`py-1.5 rounded-lg text-[11.5px] font-medium cursor-pointer transition-all ${
                   active
-                    ? 'bg-white/22 text-white shadow-sm'
-                    : 'text-white/58 hover:text-white'
+                    ? 'bg-white/24 text-white shadow-sm'
+                    : 'text-white/80 hover:text-white'
                 }`}
               >
                 {item.label}
@@ -1856,7 +1806,7 @@ function CiderSettingsPopover({
       </div>
 
       <div className="flex items-center justify-between pt-0.5">
-        <span className="text-[12px] text-white/82">歌词景深模糊</span>
+        <span className="text-[12px] text-white/95">{tr('歌词景深模糊')}</span>
         <button
           type="button"
           role="switch"
@@ -1878,7 +1828,7 @@ function CiderSettingsPopover({
         <div className="pt-2.5 border-t border-white/10 space-y-2.5">
           {lyricsList.length > 1 && (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-white/48 shrink-0">歌词源</span>
+              <span className="text-[11px] text-white/75 shrink-0">{tr('歌词源')}</span>
               <select
                 value={activeBundle.id}
                 onChange={(e) => onSelectLyricId(e.target.value)}
@@ -1898,7 +1848,7 @@ function CiderSettingsPopover({
           )}
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-white/48">显示内容</span>
+            <span className="text-[11px] text-white/75">{tr('显示内容')}</span>
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -1906,10 +1856,10 @@ function CiderSettingsPopover({
                 className={`px-2 py-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
                   prefs.showOrig
                     ? 'bg-white/20 text-white'
-                    : 'bg-white/6 text-white/45 hover:text-white'
+                    : 'bg-white/6 text-white/75 hover:text-white'
                 }`}
               >
-                原文
+                {tr('原文')}
               </button>
               {activeBundle.hasTranslation && (
                 <button
@@ -1918,10 +1868,10 @@ function CiderSettingsPopover({
                   className={`px-2 py-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
                     prefs.showTrans
                       ? 'bg-white/20 text-white'
-                      : 'bg-white/6 text-white/45 hover:text-white'
+                      : 'bg-white/6 text-white/75 hover:text-white'
                   }`}
                 >
-                  翻译
+                  {tr('翻译')}
                 </button>
               )}
               {activeBundle.hasRomaji && (
@@ -1931,10 +1881,10 @@ function CiderSettingsPopover({
                   className={`px-2 py-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
                     prefs.showRoma
                       ? 'bg-white/20 text-white'
-                      : 'bg-white/6 text-white/45 hover:text-white'
+                      : 'bg-white/6 text-white/75 hover:text-white'
                   }`}
                 >
-                  罗马音
+                  {tr('罗马音')}
                 </button>
               )}
             </div>
@@ -1942,7 +1892,7 @@ function CiderSettingsPopover({
 
           {activeBundle.synced && (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-white/48">时间微调</span>
+              <span className="text-[11px] text-white/75">{tr('时间微调')}</span>
               <div className="flex items-center gap-1 font-mono text-[11px]">
                 <button
                   type="button"
@@ -1954,7 +1904,7 @@ function CiderSettingsPopover({
                 <button
                   type="button"
                   onClick={() => onAdjustOffset(0)}
-                  title="点击归零"
+                  title={tr('点击归零')}
                   className="min-w-[42px] py-0.5 text-center text-white/85 hover:text-white cursor-pointer"
                 >
                   {offsetMs === 0
@@ -2003,7 +1953,7 @@ function CiderTrackOverflowMenu({
         className="w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/12 cursor-pointer transition-colors text-left"
       >
         <Sparkles size={14} className="text-white/75 shrink-0" />
-        <span>问问 AI 关于这首歌</span>
+        <span>{tr('问问 AI 关于这首歌')}</span>
       </button>
 
       <button
@@ -2012,13 +1962,13 @@ function CiderTrackOverflowMenu({
         className="w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/12 cursor-pointer transition-colors text-left"
       >
         <Info size={14} className="text-white/75 shrink-0" />
-        <span>查看歌曲详情与制作</span>
+        <span>{tr('查看歌曲详情与制作')}</span>
       </button>
 
       {activeTrack.sources.length > 0 && (
         <div className="mt-1.5 pt-1.5 border-t border-white/10">
           <div className="px-2.5 py-1 text-[10.5px] font-medium text-white/45">
-            切换音源
+            {tr('切换音源')}
           </div>
           {activeTrack.sources.map((variant) => {
             const meta = PROVIDER_UI_META[variant.provider];
@@ -2033,10 +1983,7 @@ function CiderTrackOverflowMenu({
                 className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 hover:bg-white/12 cursor-pointer transition-colors text-left"
               >
                 <span className="flex items-center gap-2 min-w-0">
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: meta?.color ?? '#a3a3a3' }}
-                  />
+                  <ProviderIcon provider={variant.provider} size={14} />
                   <span className="truncate">
                     {meta?.name ?? variant.provider}
                   </span>
@@ -2062,7 +2009,7 @@ function CiderTrackOverflowMenu({
             onClick={onClose}
             className="w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 hover:bg-white/12 transition-colors text-white/82"
           >
-            <span>在原平台打开</span>
+            <span>{tr('在原平台打开')}</span>
             <ExternalLink size={13} className="text-white/50 shrink-0" />
           </a>
         </div>
@@ -2083,10 +2030,10 @@ function CiderTrackInfoStage({
   switchSource: (provider: ProviderId) => void;
 }) {
   const infoItems = [
-    { label: '发行', value: matchingDossier?.releaseDate },
-    { label: '厂牌', value: matchingDossier?.recordLabel },
-    { label: '语种', value: matchingDossier?.language },
-    { label: '时长', value: formatDuration(activeTrack.durationMs) },
+    { label: tr('发行'), value: matchingDossier?.releaseDate },
+    { label: tr('厂牌'), value: matchingDossier?.recordLabel },
+    { label: tr('语种'), value: matchingDossier?.language },
+    { label: tr('时长'), value: formatDuration(activeTrack.durationMs) },
     {
       label: 'BPM',
       value: matchingDossier?.bpm ? String(matchingDossier.bpm) : undefined,
@@ -2098,7 +2045,7 @@ function CiderTrackInfoStage({
     <div className="space-y-7 text-white/85 w-full">
       <div className="space-y-3">
         <h2 className="text-[22px] font-bold tracking-tight text-white">
-          歌曲信息
+          {tr('歌曲信息')}
         </h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4">
           {infoItems.map((item) => (
@@ -2116,7 +2063,7 @@ function CiderTrackInfoStage({
 
       {matchingDossier && matchingDossier.credits.length > 0 && (
         <div className="pt-5 border-t border-white/10 space-y-2.5">
-          <div className="text-xs font-semibold text-white/55">制作人员</div>
+          <div className="text-xs font-semibold text-white/55">{tr('制作人员')}</div>
           <div className="space-y-2 text-[13px]">
             {matchingDossier.credits.slice(0, 6).map((c, idx) => (
               <div
@@ -2134,7 +2081,7 @@ function CiderTrackInfoStage({
       )}
 
       <div className="pt-5 border-t border-white/10 space-y-2">
-        <div className="text-xs font-semibold text-white/55">可用音源</div>
+        <div className="text-xs font-semibold text-white/55">{tr('可用音源')}</div>
         <div className="space-y-1">
           {activeTrack.sources.map((variant) => {
             const meta = PROVIDER_UI_META[variant.provider];
@@ -2174,7 +2121,7 @@ function CiderTrackInfoStage({
                       href={variant.externalUrl}
                       target="_blank"
                       rel="noreferrer"
-                      title="在原平台打开"
+                      title={tr('在原平台打开')}
                       className="text-white/45 hover:text-white transition-colors"
                     >
                       <ExternalLink size={13} />
@@ -2191,7 +2138,7 @@ function CiderTrackInfoStage({
         <div className="pt-5 border-t border-white/10 space-y-3">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-white/55">
             <MessageSquare size={13} />
-            <span>热评</span>
+            <span>{tr('热评')}</span>
           </div>
           <div className="space-y-3.5">
             {matchingDossier.comments.slice(0, 6).map((c) => (

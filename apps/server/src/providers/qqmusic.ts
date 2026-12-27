@@ -10,6 +10,8 @@ import {
   type MusicProvider,
   type ProviderCloudPlaylistTracksResult,
   type ProviderMetadataResult,
+  type ProviderRadioFeedResult,
+  type ProviderRadioOptions,
   type ProviderRecommendationShelf,
   type ProviderRuntimeContext,
   type ProviderSearchOptions,
@@ -596,6 +598,137 @@ export const qqMusicProvider: MusicProvider = {
     return settled.filter(
       (s): s is ProviderRecommendationShelf => s !== null,
     );
+  },
+
+  async getRadioFeed(
+    ctx: ProviderRuntimeContext,
+    opts: ProviderRadioOptions,
+  ): Promise<ProviderRadioFeedResult> {
+    const cookie = getQQCookie(ctx.config);
+    const loggedIn = hasQQAuth(ctx.config);
+    const limit = Math.min(Math.max(opts.limit, 1), 30);
+    const parsedSeq = opts.cursor?.startsWith('qq_radio:')
+      ? Number(opts.cursor.split(':')[2] ?? 0)
+      : 0;
+    const page = 1 + (parsedSeq % 5);
+
+    // 1) Style-based roaming on QQ Music
+    if (opts.style && qqMusicProvider.search) {
+      const styleQuery = opts.style.trim();
+      if (styleQuery) {
+        try {
+          const sr = await qqMusicProvider.search(
+            styleQuery,
+            Math.max(limit, 20),
+            ctx,
+            { page },
+          );
+          const list = (Array.isArray(sr) ? sr : sr.items)
+            .filter((item) => !opts.excludeProviderIds?.has(item.providerTrackId))
+            .sort(() => Math.random() - 0.5);
+          if (list.length > 0) {
+            return {
+              items: list.slice(0, limit),
+              nextCursor: `qq_radio:style:${parsedSeq + 1}`,
+              reason: `风格 · ${styleQuery}`,
+            };
+          }
+        } catch (err) {
+          if (ctx.signal?.aborted) throw err;
+        }
+      }
+    }
+
+    // 2) Seed-based roaming (search seed artist & related catalog across rotating pages)
+    let seedItems: SourceVariant[] = [];
+    if (opts.seedTrack && qqMusicProvider.search) {
+      const artistQuery =
+        opts.seedTrack.artists[0]?.trim() || opts.seedTrack.title;
+      if (artistQuery) {
+        try {
+          const sr = await qqMusicProvider.search(
+            artistQuery,
+            Math.max(limit, 20),
+            ctx,
+            { page },
+          );
+          const list = Array.isArray(sr) ? sr : sr.items;
+          seedItems = list
+            .filter(
+              (item) =>
+                item.providerTrackId !== opts.seedTrack?.providerTrackId &&
+                item.title.toLowerCase() !==
+                  opts.seedTrack?.title.toLowerCase() &&
+                !opts.excludeProviderIds?.has(item.providerTrackId),
+            )
+            .sort(() => Math.random() - 0.5);
+        } catch (err) {
+          if (ctx.signal?.aborted) throw err;
+        }
+      }
+    }
+
+    if (seedItems.length >= Math.min(limit, 6)) {
+      return {
+        items: seedItems.slice(0, limit),
+        nextCursor: `qq_radio:seed:${parsedSeq + 1}`,
+        reason: '相似漫游',
+      };
+    }
+
+    // 3) Native QQ Music personal radio (pf.radiosvr id=99 猜你喜欢) as supplemental blend when logged in or when seed pool is small
+    const radioId = Number(opts.channel) || 99;
+    let radioItems: SourceVariant[] = [];
+    try {
+      const res = await postQQMusicu(
+        {
+          req: {
+            module: 'pf.radiosvr',
+            method: 'GetRadiosonglist',
+            param: {
+              id: radioId,
+              firstplay: parsedSeq === 0 ? 1 : 0,
+              num: Math.max(limit, 15),
+            },
+          },
+        },
+        cookie,
+        ctx.signal,
+      );
+      if (res.ok) {
+        const json = (await res.json()) as {
+          req?: {
+            code?: number;
+            data?: { track_list?: QQMusicuSong[] };
+          };
+        };
+        const tracks = json?.req?.data?.track_list ?? [];
+        radioItems = tracks
+          .map((song) => mapQQSongInfoToVariant(song, loggedIn))
+          .filter((x): x is SourceVariant => x !== null);
+      }
+    } catch (err) {
+      if (ctx.signal?.aborted) throw err;
+    }
+
+    const seen = new Set<string>();
+    const combined: SourceVariant[] = [];
+    for (const item of [...seedItems, ...radioItems]) {
+      if (seen.has(item.providerTrackId)) continue;
+      seen.add(item.providerTrackId);
+      combined.push(item);
+    }
+
+    return {
+      items: combined.slice(0, limit),
+      nextCursor: `qq_radio:${radioId}:${parsedSeq + 1}`,
+      reason:
+        seedItems.length > 0
+          ? '相似漫游'
+          : loggedIn
+            ? '猜你喜欢'
+            : '个性电台',
+    };
   },
 
   async listUserPlaylists(

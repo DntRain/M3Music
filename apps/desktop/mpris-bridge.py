@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Native Linux D-Bus MPRIS2 service for M3 Desktop (org.mpris.MediaPlayer2.m3).
+Native Linux D-Bus MPRIS2 service for Aoko Music Desktop (org.mpris.MediaPlayer2.m3).
 Bridges Electron main process <-> Session D-Bus via newline-delimited JSON on stdin/stdout.
 Zero third-party dependencies beyond system PyGObject (gi.repository.Gio / GLib).
 """
@@ -266,7 +266,7 @@ class M3MprisService:
                 "CanSetFullscreen": GLib.Variant("b", False),
                 "CanRaise": GLib.Variant("b", True),
                 "HasTrackList": GLib.Variant("b", False),
-                "Identity": GLib.Variant("s", "M3"),
+                "Identity": GLib.Variant("s", "Aoko Music"),
                 "DesktopEntry": GLib.Variant("s", "m3-music"),
                 "SupportedUriSchemes": GLib.Variant("as", ["file", "http", "https"]),
                 "SupportedMimeTypes": GLib.Variant(

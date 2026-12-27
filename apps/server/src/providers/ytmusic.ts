@@ -10,6 +10,8 @@ import {
   DEFAULT_USER_AGENT,
   type MusicProvider,
   type ProviderCloudPlaylistTracksResult,
+  type ProviderRadioFeedResult,
+  type ProviderRadioOptions,
   type ProviderRecommendationShelf,
   type ProviderRuntimeContext,
   type ProviderSearchOptions,
@@ -230,70 +232,120 @@ export async function resolveYouTubeAudioStream(
   let lastReason = '';
   let lastHttpStatus: number | null = null;
 
-  for (const attempt of attempts) {
-    let res: Response;
-    try {
-      res = await fetch(
-        'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
-        {
-          method: 'POST',
-          headers: buildPlayerHeaders(
-            attempt.userAgent,
-            attempt.useCookie ? cookie : undefined,
-          ),
-          body: JSON.stringify({
-            context: { client: attempt.client },
-            videoId,
-          }),
-          signal,
-        },
-      );
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      continue;
+  // Race client attempts in parallel so a blocked/slow client never stalls resolution
+  const raceController = new AbortController();
+  const onParentAbort = () => raceController.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) {
+      raceController.abort(signal.reason);
+    } else {
+      signal.addEventListener('abort', onParentAbort, { once: true });
     }
-
-    if (!res.ok) {
-      lastHttpStatus = res.status;
-      continue;
-    }
-
-    const json = (await res.json()) as {
-      playabilityStatus?: { status?: string; reason?: string };
-      streamingData?: {
-        adaptiveFormats?: Array<{
-          url?: string;
-          mimeType?: string;
-          bitrate?: number;
-        }>;
-      };
-    };
-
-    if (json.playabilityStatus?.status === 'LOGIN_REQUIRED') {
-      sawLoginRequired = true;
-    }
-    if (json.playabilityStatus?.reason) {
-      lastReason = json.playabilityStatus.reason;
-    } else if (json.playabilityStatus?.status && json.playabilityStatus.status !== 'OK') {
-      lastReason = json.playabilityStatus.status;
-    }
-
-    const formats = (json.streamingData?.adaptiveFormats ?? []).filter(
-      (f) => f.mimeType?.startsWith('audio/') && Boolean(f.url),
+  }
+  const raceTimer = setTimeout(() => {
+    raceController.abort(
+      new DOMException('YouTube stream resolve timed out', 'TimeoutError'),
     );
-    formats.sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
-    const best =
-      formats.find((f) => f.mimeType?.startsWith('audio/mp4')) ?? formats[0];
+  }, 4500);
 
-    if (best?.url) {
-      const mimeType = best.mimeType?.split(';')[0]?.trim() || 'audio/mp4';
-      const result = { url: best.url, mimeType };
-      ytStreamCache.set(cacheKey, {
-        ...result,
-        expiresAt: Date.now() + 15 * 60 * 1000,
-      });
-      return result;
+  let winner: { url: string; mimeType: string } | null = null;
+
+  try {
+    await new Promise<void>((resolveRace) => {
+      let remaining = attempts.length;
+      const doneOne = () => {
+        remaining -= 1;
+        if (remaining <= 0) resolveRace();
+      };
+
+      for (const attempt of attempts) {
+        void (async () => {
+          try {
+            const res = await fetch(
+              'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+              {
+                method: 'POST',
+                headers: buildPlayerHeaders(
+                  attempt.userAgent,
+                  attempt.useCookie ? cookie : undefined,
+                ),
+                body: JSON.stringify({
+                  context: { client: attempt.client },
+                  videoId,
+                }),
+                signal: raceController.signal,
+              },
+            );
+            if (!res.ok) {
+              lastHttpStatus = res.status;
+              return;
+            }
+
+            const json = (await res.json()) as {
+              playabilityStatus?: { status?: string; reason?: string };
+              streamingData?: {
+                adaptiveFormats?: Array<{
+                  url?: string;
+                  mimeType?: string;
+                  bitrate?: number;
+                }>;
+              };
+            };
+
+            if (json.playabilityStatus?.status === 'LOGIN_REQUIRED') {
+              sawLoginRequired = true;
+            }
+            if (json.playabilityStatus?.reason) {
+              lastReason = json.playabilityStatus.reason;
+            } else if (
+              json.playabilityStatus?.status &&
+              json.playabilityStatus.status !== 'OK'
+            ) {
+              lastReason = json.playabilityStatus.status;
+            }
+
+            const formats = (json.streamingData?.adaptiveFormats ?? []).filter(
+              (f) => f.mimeType?.startsWith('audio/') && Boolean(f.url),
+            );
+            formats.sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+            const best =
+              formats.find((f) => f.mimeType?.startsWith('audio/mp4')) ??
+              formats[0];
+
+            if (best?.url && !winner) {
+              const mimeType = best.mimeType?.split(';')[0]?.trim() || 'audio/mp4';
+              winner = { url: best.url, mimeType };
+              raceController.abort();
+              resolveRace();
+            }
+          } catch {
+            // ignore individual client failure/abort
+          } finally {
+            doneOne();
+          }
+        })();
+      }
+    });
+  } finally {
+    clearTimeout(raceTimer);
+    if (signal) {
+      signal.removeEventListener('abort', onParentAbort);
     }
+  }
+
+  const resolvedWinner = winner as { url: string; mimeType: string } | null;
+  if (resolvedWinner) {
+    ytStreamCache.set(cacheKey, {
+      ...resolvedWinner,
+      expiresAt: Date.now() + 15 * 60 * 1000,
+    });
+    return resolvedWinner;
+  }
+
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new Error('YouTube stream resolve aborted');
   }
 
   if (sawLoginRequired) {
@@ -893,6 +945,237 @@ export const ytMusicProvider: MusicProvider = {
     }
 
     return shelves;
+  },
+
+  async getRadioFeed(
+    ctx: ProviderRuntimeContext,
+    opts: ProviderRadioOptions,
+  ): Promise<ProviderRadioFeedResult> {
+    const cookie = getYtmCookie(ctx.config);
+    const headers = buildYtmHeaders(cookie);
+    const loggedIn = Boolean(cookie && getYtmSapisid(cookie));
+    const limit = Math.min(Math.max(opts.limit, 1), 30);
+
+    interface YtmPanelVideoRenderer {
+      videoId?: string;
+      title?: { runs?: YTTextRun[] };
+      longBylineText?: { runs?: YTTextRun[] };
+      shortBylineText?: { runs?: YTTextRun[] };
+      lengthText?: { runs?: YTTextRun[] };
+      thumbnail?: { thumbnails?: Array<{ url?: string; width?: number }> };
+    }
+
+    interface YtmPanelContentItem {
+      playlistPanelVideoRenderer?: YtmPanelVideoRenderer;
+      playlistPanelVideoWrapperRenderer?: {
+        primaryRenderer?: {
+          playlistPanelVideoRenderer?: YtmPanelVideoRenderer;
+        };
+      };
+    }
+
+    interface YtmPanelBlock {
+      contents?: YtmPanelContentItem[];
+      continuations?: Array<{
+        nextRadioContinuationData?: { continuation?: string };
+        nextContinuationData?: { continuation?: string };
+      }>;
+    }
+
+    const parsePanelBlock = (
+      panel?: YtmPanelBlock,
+    ): { items: SourceVariant[]; nextCursor?: string } => {
+      if (!panel) return { items: [] };
+      const items: SourceVariant[] = [];
+      for (const entry of panel.contents ?? []) {
+        const v =
+          entry.playlistPanelVideoRenderer ??
+          entry.playlistPanelVideoWrapperRenderer?.primaryRenderer
+            ?.playlistPanelVideoRenderer;
+        if (!v?.videoId) continue;
+        const title = (v.title?.runs ?? [])
+          .map((r) => r.text ?? '')
+          .join('')
+          .trim();
+        if (!title) continue;
+        const byline = (
+          v.longBylineText?.runs ??
+          v.shortBylineText?.runs ??
+          []
+        )
+          .map((r) => r.text ?? '')
+          .join('')
+          .trim();
+        const lenText = (v.lengthText?.runs ?? [])
+          .map((r) => r.text ?? '')
+          .join('')
+          .trim();
+        const parsedMeta = parseYtmMetaParts(byline);
+        const durationMs =
+          parsedMeta.durationMs ??
+          (lenText ? parseDurationToMs(lenText) : undefined);
+
+        items.push({
+          provider: 'ytmusic',
+          providerTrackId: v.videoId,
+          title,
+          artists: parsedMeta.artists,
+          album: parsedMeta.album,
+          coverUrl: resolveYtmThumbUrl(v.thumbnail?.thumbnails, v.videoId),
+          durationMs,
+          playbackKind: 'youtube',
+          streamUrl: `/api/stream/ytmusic/${encodeURIComponent(v.videoId)}`,
+          videoId: v.videoId,
+          externalUrl: `https://music.youtube.com/watch?v=${v.videoId}`,
+          qualityLabel: '完整音轨',
+        });
+      }
+      const cont =
+        panel.continuations?.[0]?.nextRadioContinuationData?.continuation?.trim() ||
+        panel.continuations?.[0]?.nextContinuationData?.continuation?.trim();
+      return { items, nextCursor: cont };
+    };
+
+    const fetchNextRadio = async (
+      payload: Record<string, unknown>,
+    ): Promise<{ items: SourceVariant[]; nextCursor?: string }> => {
+      const res = await fetch(
+        'https://music.youtube.com/youtubei/v1/next?prettyPrint=false',
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            context: { client: YTM_CLIENT },
+            isAudioOnly: true,
+            ...payload,
+          }),
+          signal: ctx.signal,
+        },
+      );
+      if (!res.ok) return { items: [] };
+      const json = (await res.json()) as {
+        contents?: {
+          singleColumnMusicWatchNextResultsRenderer?: {
+            tabbedRenderer?: {
+              watchNextTabbedResultsRenderer?: {
+                tabs?: Array<{
+                  tabRenderer?: {
+                    content?: {
+                      musicQueueRenderer?: {
+                        content?: { playlistPanelRenderer?: YtmPanelBlock };
+                      };
+                    };
+                  };
+                }>;
+              };
+            };
+          };
+        };
+        continuationContents?: {
+          playlistPanelContinuation?: YtmPanelBlock;
+        };
+      };
+
+      const panel =
+        json?.continuationContents?.playlistPanelContinuation ??
+        json?.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer
+          ?.watchNextTabbedResultsRenderer?.tabs?.[0]?.tabRenderer?.content
+          ?.musicQueueRenderer?.content?.playlistPanelRenderer;
+      return parsePanelBlock(panel);
+    };
+
+    // 1) Continue existing YT radio stream
+    if (opts.cursor) {
+      const contRes = await fetchNextRadio({ continuation: opts.cursor });
+      if (contRes.items.length > 0) {
+        return {
+          items: contRes.items.slice(0, limit),
+          nextCursor: contRes.nextCursor,
+          reason: opts.style
+            ? `风格 · ${opts.style}`
+            : opts.seedTrack
+              ? '相似电台'
+              : loggedIn
+                ? '个性漫游'
+                : '电台漫游',
+        };
+      }
+    }
+
+    // 2) Style-based YT Radio: search tracks matching user's style, pick a fresh anchor, launch RDAMVM
+    if (opts.style && ytMusicProvider.search) {
+      const styleQuery = opts.style.trim();
+      if (styleQuery) {
+        try {
+          const sr = await ytMusicProvider.search(styleQuery, 12, ctx);
+          const list = Array.isArray(sr) ? sr : sr.items;
+          const fresh = list.filter(
+            (item) => !opts.excludeProviderIds?.has(item.providerTrackId),
+          );
+          const pool = fresh.length > 0 ? fresh : list;
+          if (pool.length > 0) {
+            const anchor = pool[Math.floor(Math.random() * Math.min(pool.length, 6))]!;
+            const radio = await fetchNextRadio({
+              videoId: anchor.providerTrackId,
+              playlistId: `RDAMVM${anchor.providerTrackId}`,
+            });
+            const combined: SourceVariant[] = [];
+            const seen = new Set<string>();
+            for (const item of [...radio.items, ...pool]) {
+              if (seen.has(item.providerTrackId)) continue;
+              seen.add(item.providerTrackId);
+              combined.push(item);
+            }
+            if (combined.length > 0) {
+              return {
+                items: combined.slice(0, limit),
+                nextCursor: radio.nextCursor,
+                reason: `风格 · ${styleQuery}`,
+              };
+            }
+          }
+        } catch (err) {
+          if (ctx.signal?.aborted) throw err;
+        }
+      }
+    }
+
+    // 3) Seed-based YT Radio (RDAMVM<videoId>)
+    let seedVideoId: string | undefined;
+    if (opts.seedTrack) {
+      if (
+        opts.seedTrack.provider === 'ytmusic' &&
+        opts.seedTrack.providerTrackId
+      ) {
+        seedVideoId = opts.seedTrack.providerTrackId;
+      } else if (ytMusicProvider.search) {
+        const q = `${opts.seedTrack.title} ${opts.seedTrack.artists[0] ?? ''}`.trim();
+        if (q) {
+          const sr = await ytMusicProvider.search(q, 3, ctx);
+          const list = Array.isArray(sr) ? sr : sr.items;
+          seedVideoId = list[0]?.videoId ?? list[0]?.providerTrackId;
+        }
+      }
+      if (seedVideoId) {
+        const radio = await fetchNextRadio({
+          videoId: seedVideoId,
+          playlistId: `RDAMVM${seedVideoId}`,
+        });
+        const filtered = radio.items.filter(
+          (item) => item.providerTrackId !== seedVideoId,
+        );
+        if (filtered.length > 0) {
+          return {
+            items: filtered.slice(0, limit),
+            nextCursor: radio.nextCursor,
+            reason: '相似电台',
+          };
+        }
+      }
+    }
+
+    // 4) Last-resort fallback (only if no style and no seed were supplied)
+    return { items: [] };
   },
 
   async listUserPlaylists(

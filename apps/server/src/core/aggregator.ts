@@ -19,6 +19,7 @@ import {
   type UnifiedSearchResponse,
 } from '@m3/shared';
 import {
+  DEFAULT_USER_AGENT,
   normalizeSearchPageResult,
   type ProviderRecommendationShelf,
 } from '../providers/base.js';
@@ -137,7 +138,7 @@ export function clusterVariants(
       }
       if (sameProvider) continue;
 
-      if (cluster.some((member) => tracksMatch(member, versionedVariant))) {
+      if (cluster[0] && tracksMatch(cluster[0], versionedVariant)) {
         matchedCluster = cluster;
         break;
       }
@@ -490,6 +491,164 @@ function shelfVariantsToCanonicalTracks(
   return tracks;
 }
 
+interface AuthorityChartSpec {
+  id: string;
+  title: string;
+  subtitle: string;
+  neteasePlaylistId?: number;
+  appleRssUrl?: string;
+}
+
+const AUTHORITY_CHARTS: AuthorityChartSpec[] = [
+  {
+    id: 'authority_billboard',
+    title: 'Billboard 公告牌热歌榜',
+    subtitle: 'US · 全球权威单曲榜',
+    neteasePlaylistId: 60198,
+  },
+  {
+    id: 'authority_uk',
+    title: 'UK 英国官方单曲榜',
+    subtitle: 'Official Singles Chart',
+    neteasePlaylistId: 180106,
+  },
+  {
+    id: 'authority_oricon',
+    title: '日本 Oricon 公信榜',
+    subtitle: 'JP · Oricon Weekly',
+    neteasePlaylistId: 60131,
+  },
+  {
+    id: 'authority_beatport',
+    title: 'Beatport 全球电子榜',
+    subtitle: 'Global Electronic Chart',
+    neteasePlaylistId: 3812895,
+  },
+  {
+    id: 'authority_apple_us',
+    title: 'Apple Music 全球热门榜',
+    subtitle: 'US Top 25 · 实时更新',
+    appleRssUrl:
+      'https://rss.applemarketingtools.com/api/v2/us/music/most-played/25/songs.json',
+  },
+];
+
+async function fetchAuthorityChartShelf(
+  spec: AuthorityChartSpec,
+  limit: number,
+  timeoutMs: number,
+): Promise<RecommendationShelf | null> {
+  if (spec.neteasePlaylistId) {
+    try {
+      const res = await fetch(
+        `https://music.163.com/api/v6/playlist/detail?id=${spec.neteasePlaylistId}&n=${Math.max(limit, 25)}`,
+        {
+          headers: {
+            'User-Agent': DEFAULT_USER_AGENT,
+            Referer: 'https://music.163.com/',
+          },
+          signal: AbortSignal.timeout(timeoutMs),
+        },
+      );
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        playlist?: {
+          tracks?: Array<{
+            id?: number;
+            name?: string;
+            dt?: number;
+            ar?: Array<{ name?: string }>;
+            al?: { name?: string; picUrl?: string };
+          }>;
+        };
+      };
+      const variants: SourceVariant[] = (json.playlist?.tracks ?? [])
+        .filter((t) => t.id && t.name)
+        .slice(0, limit)
+        .map((t): SourceVariant => {
+          const artists =
+            t.ar?.map((a) => a.name?.trim() ?? '').filter(Boolean) ?? [];
+          return {
+            provider: 'netease',
+            providerTrackId: String(t.id),
+            title: t.name!,
+            artists: artists.length > 0 ? artists : ['未知艺人'],
+            album: t.al?.name?.trim() || undefined,
+            coverUrl: t.al?.picUrl?.replace(/^http:\/\//, 'https://'),
+            durationMs: typeof t.dt === 'number' && t.dt > 0 ? t.dt : undefined,
+            playbackKind: 'external',
+            externalUrl: `https://music.163.com/#/song?id=${t.id}`,
+            qualityLabel: '权威榜单',
+          };
+        });
+      const tracks = shelfVariantsToCanonicalTracks(variants);
+      if (tracks.length === 0) return null;
+      return {
+        id: spec.id,
+        title: spec.title,
+        subtitle: spec.subtitle,
+        category: 'authority',
+        provider: 'mixed',
+        tracks,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  if (spec.appleRssUrl) {
+    try {
+      const res = await fetch(spec.appleRssUrl, {
+        headers: { 'User-Agent': DEFAULT_USER_AGENT },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        feed?: {
+          results?: Array<{
+            id?: string;
+            name?: string;
+            artistName?: string;
+            artworkUrl100?: string;
+            url?: string;
+            releaseDate?: string;
+          }>;
+        };
+      };
+      const variants: SourceVariant[] = (json.feed?.results ?? [])
+        .filter((t) => t.id && t.name)
+        .slice(0, limit)
+        .map((t): SourceVariant => ({
+          provider: 'apple',
+          providerTrackId: String(t.id),
+          title: t.name!,
+          artists: t.artistName ? [t.artistName.trim()] : ['Apple Music'],
+          coverUrl: t.artworkUrl100
+            ? t.artworkUrl100.replace(/\/\d+x\d+bb\./, '/600x600bb.')
+            : undefined,
+          playbackKind: 'external',
+          externalUrl: t.url || undefined,
+          releaseDate: t.releaseDate || undefined,
+          qualityLabel: '权威榜单',
+        }));
+      const tracks = shelfVariantsToCanonicalTracks(variants);
+      if (tracks.length === 0) return null;
+      return {
+        id: spec.id,
+        title: spec.title,
+        subtitle: spec.subtitle,
+        category: 'authority',
+        provider: 'mixed',
+        tracks,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
 export async function getRecommendations(
   registry: ProviderRegistry,
   db: import('../storage/db.js').M3Database,
@@ -504,7 +663,7 @@ export async function getRecommendations(
     options.providers && options.providers.length > 0
       ? [...options.providers].sort().join(',')
       : 'all';
-  const cacheKey = `recommendations_v1:${sortedKey}`;
+  const cacheKey = `recommendations_v2:${sortedKey}`;
   if (!options.refresh) {
     const cached = db.getCache<RecommendationsResponse>(cacheKey);
     if (cached) return cached;
@@ -530,40 +689,50 @@ export async function getRecommendations(
     ProviderRecommendationShelf[]
   >();
 
-  await Promise.all(
-    activeProviders.map(async (provider) => {
-      const t0 = Date.now();
-      const id = provider.manifest.id;
-      const state = registry.getResolvedState(provider);
-      try {
-        const providerShelves = await provider.getRecommendations!(
-          {
-            config: state.config,
-            db,
-            signal: AbortSignal.timeout(timeoutMs),
-          },
-          limit,
-        );
-        const totalCount = providerShelves.reduce(
-          (acc, s) => acc + s.items.length,
-          0,
-        );
-        rawShelvesByProvider.set(id, providerShelves);
-        providerStatus[id] = {
-          ok: true,
-          count: totalCount,
-          ms: Date.now() - t0,
-        };
-      } catch (err) {
-        providerStatus[id] = {
-          ok: false,
-          count: 0,
-          ms: Date.now() - t0,
-          error: err instanceof Error ? err.message : String(err),
-        };
-      }
-    }),
-  );
+  // Fetch authoritative global charts + per-platform recommendations in parallel
+  const [authorityResults] = await Promise.all([
+    !filterSet
+      ? Promise.all(
+          AUTHORITY_CHARTS.map((spec) =>
+            fetchAuthorityChartShelf(spec, limit, Math.min(timeoutMs, 6500)),
+          ),
+        )
+      : Promise.resolve([]),
+    Promise.all(
+      activeProviders.map(async (provider) => {
+        const t0 = Date.now();
+        const id = provider.manifest.id;
+        const state = registry.getResolvedState(provider);
+        try {
+          const providerShelves = await provider.getRecommendations!(
+            {
+              config: state.config,
+              db,
+              signal: AbortSignal.timeout(timeoutMs),
+            },
+            limit,
+          );
+          const totalCount = providerShelves.reduce(
+            (acc, s) => acc + s.items.length,
+            0,
+          );
+          rawShelvesByProvider.set(id, providerShelves);
+          providerStatus[id] = {
+            ok: true,
+            count: totalCount,
+            ms: Date.now() - t0,
+          };
+        } catch (err) {
+          providerStatus[id] = {
+            ok: false,
+            count: 0,
+            ms: Date.now() - t0,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      }),
+    ),
+  ]);
 
   const orderedIds: ProviderId[] = [
     ...RECOMMEND_PROVIDER_ORDER.filter((id) => rawShelvesByProvider.has(id)),
@@ -573,6 +742,13 @@ export async function getRecommendations(
   ];
 
   const shelves: RecommendationShelf[] = [];
+
+  for (const authShelf of authorityResults) {
+    if (authShelf && authShelf.tracks.length > 0) {
+      shelves.push(authShelf);
+    }
+  }
+
   for (const pid of orderedIds) {
     const providerShelves = rawShelvesByProvider.get(pid) ?? [];
     for (const rawShelf of providerShelves) {
@@ -581,6 +757,7 @@ export async function getRecommendations(
       shelves.push({
         id: rawShelf.id,
         title: rawShelf.title,
+        category: 'platform',
         provider: pid,
         tracks,
       });
@@ -593,7 +770,7 @@ export async function getRecommendations(
     fetchedAt: new Date().toISOString(),
   };
   if (shelves.length > 0) {
-    db.setCache(cacheKey, response, 10 * 60 * 1000);
+    db.setCache(cacheKey, response, 15 * 60 * 1000);
   }
   return response;
 }

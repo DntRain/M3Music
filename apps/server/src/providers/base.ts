@@ -3,6 +3,7 @@ import type {
   CloudPlaylistSummary,
   LyricBundle,
   ProviderManifest,
+  RadioSeed,
   SourceVariant,
   TrackComment,
   TrackCredit,
@@ -50,6 +51,21 @@ export interface ProviderRecommendationShelf {
   items: SourceVariant[];
 }
 
+export interface ProviderRadioOptions {
+  limit: number;
+  style?: string;
+  channel?: string;
+  seedTrack?: RadioSeed;
+  cursor?: string;
+  excludeProviderIds?: Set<string>;
+}
+
+export interface ProviderRadioFeedResult {
+  items: SourceVariant[];
+  nextCursor?: string;
+  reason?: string;
+}
+
 export interface ProviderCloudPlaylistTracksResult {
   items: SourceVariant[];
   hasMore: boolean;
@@ -82,6 +98,10 @@ export interface MusicProvider {
     ctx: ProviderRuntimeContext,
     limit?: number,
   ): Promise<ProviderRecommendationShelf[]>;
+  getRadioFeed?(
+    ctx: ProviderRuntimeContext,
+    opts: ProviderRadioOptions,
+  ): Promise<ProviderRadioFeedResult>;
   listUserPlaylists?(
     ctx: ProviderRuntimeContext,
   ): Promise<CloudPlaylistSummary[]>;

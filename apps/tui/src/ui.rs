@@ -74,7 +74,7 @@ fn render_header(frame: &mut Frame, app: &App, area: Rect) {
         .current_track
         .as_ref()
         .and_then(|t| t.album.clone())
-        .unwrap_or_else(|| "M3 Omni Hub".to_string());
+        .unwrap_or_else(|| "Aoko Music".to_string());
 
     let src_tag = app
         .current_source_provider
@@ -898,7 +898,7 @@ fn render_playlists_tab(frame: &mut Frame, app: &App, area: Rect) {
 fn render_bridge_tab(frame: &mut Frame, app: &App, area: Rect) {
     let block = pane_block(
         app,
-        "MPRIS Desktop Player Bridge (r:刷新 | Enter:在M3中搜歌解析)",
+        "MPRIS Desktop Player Bridge (r:刷新 | Enter:在 Aoko Music 中搜歌解析)",
         true,
     );
     let inner = block.inner(area);
@@ -926,7 +926,7 @@ fn render_bridge_tab(frame: &mut Frame, app: &App, area: Rect) {
                 )),
             ]));
             lines.push(Line::from(Span::styled(
-                " 按 Enter 立即在 M3 搜索此曲并加载多源歌词/热评档案",
+                " 按 Enter 立即在 Aoko Music 搜索此曲并加载多源歌词/热评档案",
                 Style::default().fg(app.theme.teal),
             )));
         } else if let Some(msg) = &st.message {
@@ -1039,7 +1039,7 @@ fn render_help_modal(frame: &mut Frame, app: &App, area: Rect) {
     let box_area = centered_rect(70, 72, area);
     frame.render_widget(Clear, box_area);
     let block = Block::default()
-        .title(" rmpc-M3 快捷键说明 (Esc 关闭) ")
+        .title(" Aoko Music 快捷键说明 (Esc 关闭) ")
         .borders(Borders::ALL)
         .border_style(Style::default().fg(app.theme.accent))
         .style(Style::default().bg(app.theme.modal_bg).fg(app.theme.fg));

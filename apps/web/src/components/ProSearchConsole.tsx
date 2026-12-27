@@ -1,3 +1,4 @@
+import { tr, useLanguage } from '../lib/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -86,9 +87,9 @@ export function buildStructuredSearchQuery(fields: ProSearchFields): string {
   ) {
     const versionHint: Record<string, string> = {
       live: 'Live',
-      instrumental: '伴奏',
+      instrumental: tr('伴奏'),
       remix: 'Remix',
-      cover: '翻唱',
+      cover: tr('翻唱'),
       acoustic: 'Acoustic',
     };
     const hint = versionHint[fields.version];
@@ -188,22 +189,23 @@ export function ProSearchConsole({
       fields.strictMatch,
   );
 
+  const language = useLanguage();
   const sourceSummaryLabel = useMemo(() => {
     if (activePreset === 'all') {
-      return `全部音源 · ${selection.providers.length} 源`;
+      return tr('全部音源 · {0} 源', selection.providers.length);
     }
-    if (activePreset === 'cn') return '国内音源';
-    if (activePreset === 'global') return '海外音源';
-    if (activePreset === 'local') return '本地曲库';
+    if (activePreset === 'cn') return tr('国内音源');
+    if (activePreset === 'global') return tr('海外音源');
+    if (activePreset === 'local') return tr('本地曲库');
     const names = selection.providers.map(
       (id) => PROVIDER_UI_META[id]?.name ?? id,
     );
     if (names.length <= 2) return names.join(' · ');
     return `${names.slice(0, 2).join(' · ')} +${names.length - 2}`;
-  }, [activePreset, selection.providers]);
+  }, [activePreset, selection.providers, language]);
 
   const activeVersionLabel =
-    VERSION_OPTIONS.find((v) => v.id === fields.version)?.label ?? '全部版本';
+    tr(VERSION_OPTIONS.find((v) => v.id === fields.version)?.label ?? '全部版本');
 
   // Live suggestions while typing in Row 1 (歌名)
   useEffect(() => {
@@ -415,7 +417,7 @@ export function ProSearchConsole({
               </div>
               {item.kind === 'local' ? (
                 <span className="text-[10.5px] font-mono text-emerald-500 shrink-0">
-                  本地播放
+                  {tr('本地播放')}
                 </span>
               ) : pMeta ? (
                 <span className="text-[10.5px] font-mono text-[var(--muted-foreground)] shrink-0">
@@ -450,7 +452,7 @@ export function ProSearchConsole({
                       : 'bg-[var(--foreground)]/[0.06] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                   }`}
                 >
-                  {preset.label}
+                  {tr(preset.label)}
                 </button>
               );
             })}
@@ -462,7 +464,7 @@ export function ProSearchConsole({
               setOpenPop(null);
               onOpenSettings();
             }}
-            title="管理音源配置"
+            title={tr('管理音源配置')}
             className="h-7 w-7 rounded-full flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer transition-colors"
           >
             <Settings2 size={13} />
@@ -513,14 +515,14 @@ export function ProSearchConsole({
       {openPop === 'album' && (
         <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2.5 z-50 w-72 rounded-[22px] m3-popover p-3 space-y-2 m3-hark-msg-enter">
           <div className="flex items-center justify-between px-1 text-[12px] text-[var(--muted-foreground)]">
-            <span>限定专辑名</span>
+            <span>{tr('限定专辑名')}</span>
             {fields.album && (
               <button
                 type="button"
                 onClick={() => onFieldsChange({ ...fields, album: '' })}
                 className="hover:text-[var(--foreground)] cursor-pointer"
               >
-                清除
+                {tr('清除')}
               </button>
             )}
           </div>
@@ -543,7 +545,7 @@ export function ProSearchConsole({
                   if (canSubmit) onSubmit();
                 }
               }}
-              placeholder="输入专辑名称..."
+              placeholder={tr('输入专辑名称...')}
               className="flex-1 min-w-0 bg-transparent text-[13.5px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/70 focus:outline-none"
             />
           </div>
@@ -553,7 +555,7 @@ export function ProSearchConsole({
       {openPop === 'version' && (
         <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2.5 z-50 w-64 rounded-[22px] m3-popover p-2.5 m3-hark-msg-enter">
           <div className="px-2 pb-1.5 text-[11.5px] text-[var(--muted-foreground)]">
-            版本筛选
+            {tr('版本筛选')}
           </div>
           <div className="flex flex-wrap gap-1.5">
             {VERSION_OPTIONS.map((v) => {
@@ -572,7 +574,7 @@ export function ProSearchConsole({
                       : 'bg-[var(--foreground)]/[0.06] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                   }`}
                 >
-                  {v.label}
+                  {tr(v.label)}
                 </button>
               );
             })}
@@ -583,11 +585,11 @@ export function ProSearchConsole({
       {openPop === 'history' && (
         <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2.5 z-50 w-72 max-h-64 overflow-y-auto m3-no-scrollbar rounded-[22px] m3-popover p-2 space-y-0.5 m3-hark-msg-enter">
           <div className="px-2.5 py-1 text-[11.5px] text-[var(--muted-foreground)]">
-            最近检索
+            {tr('最近检索')}
           </div>
           {recentSearchChips.length === 0 ? (
             <div className="px-2.5 py-4 text-center text-[12.5px] text-[var(--muted-foreground)]">
-              暂无检索历史
+              {tr('暂无检索历史')}
             </div>
           ) : (
             recentSearchChips.map((chip) => (
@@ -677,7 +679,7 @@ export function ProSearchConsole({
                 if (!titleFocused) setTitleFocused(true);
               }}
               onKeyDown={handleTitleKeyDown}
-              placeholder="歌名"
+              placeholder={tr('歌名')}
               className="flex-1 min-w-0 bg-transparent text-[15.5px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
             />
             {suggestLoading && titleFocused && !detectedUrl && (
@@ -688,7 +690,7 @@ export function ProSearchConsole({
             )}
             {detectedUrl && (
               <span
-                title="已识别链接，回车直接解析"
+                title={tr('已识别链接，回车直接解析')}
                 className="inline-flex items-center gap-1 text-[12px] text-[var(--foreground)]/80 shrink-0"
               >
                 <Link2 size={13} />
@@ -724,7 +726,7 @@ export function ProSearchConsole({
             onChange={(e) =>
               onFieldsChange({ ...fields, artist: e.target.value })
             }
-            placeholder="歌手"
+            placeholder={tr('歌手')}
             className="flex-1 min-w-0 bg-transparent text-[15.5px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
           />
           {fields.artist && (
@@ -789,7 +791,7 @@ export function ProSearchConsole({
             type="button"
             onClick={() => setOpenPop((v) => (v === 'album' ? null : 'album'))}
             title={
-              fields.album.trim() ? `专辑：${fields.album.trim()}` : '限定专辑'
+              fields.album.trim() ? tr('专辑：{0}', fields.album.trim()) : tr('限定专辑')
             }
             className={`relative h-11 w-11 rounded-full flex items-center justify-center cursor-pointer ${
               openPop === 'album' || fields.album.trim()
@@ -806,7 +808,7 @@ export function ProSearchConsole({
             onClick={() =>
               setOpenPop((v) => (v === 'version' ? null : 'version'))
             }
-            title={`版本：${activeVersionLabel}`}
+            title={tr('版本：{0}', activeVersionLabel)}
             className={`relative h-11 w-11 rounded-full flex items-center justify-center cursor-pointer ${
               openPop === 'version' || fields.version !== 'all'
                 ? 'm3-hark-orb-btn m3-hark-orb-btn-active'
@@ -822,7 +824,7 @@ export function ProSearchConsole({
             onClick={() =>
               onEnrichModeChange(enrichMode === 'all' ? 'source-only' : 'all')
             }
-            title={enrichMode === 'all' ? '跨源补全：已开启' : '跨源补全：已关闭'}
+            title={enrichMode === 'all' ? tr('跨源补全：已开启') : tr('跨源补全：已关闭')}
             className={`h-11 w-11 rounded-full flex items-center justify-center cursor-pointer ${
               enrichMode === 'all'
                 ? 'm3-hark-orb-btn m3-hark-orb-btn-active'
@@ -840,8 +842,8 @@ export function ProSearchConsole({
             }
             title={
               fields.strictMatch
-                ? '严格匹配歌手/专辑：已开启'
-                : '严格匹配歌手/专辑：已关闭'
+                ? tr('严格匹配歌手/专辑：已开启')
+                : tr('严格匹配歌手/专辑：已关闭')
             }
             className={`h-11 w-11 rounded-full flex items-center justify-center cursor-pointer ${
               fields.strictMatch
@@ -858,7 +860,7 @@ export function ProSearchConsole({
             onClick={() =>
               setOpenPop((v) => (v === 'history' ? null : 'history'))
             }
-            title="最近检索"
+            title={tr('最近检索')}
             className={`h-11 w-11 rounded-full flex items-center justify-center cursor-pointer ${
               openPop === 'history'
                 ? 'm3-hark-orb-btn m3-hark-orb-btn-active'
@@ -876,7 +878,7 @@ export function ProSearchConsole({
                 setOpenPop(null);
                 onReset();
               }}
-              title="清空条件"
+              title={tr('清空条件')}
               className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center cursor-pointer"
             >
               <RotateCcw size={15} strokeWidth={1.85} />
@@ -887,7 +889,7 @@ export function ProSearchConsole({
           <button
             type="submit"
             disabled={!canSubmit || loading}
-            title={detectedUrl ? '解析链接 (Enter)' : '开始搜歌 (Enter)'}
+            title={detectedUrl ? tr('解析链接 (Enter)') : tr('开始搜歌 (Enter)')}
             className="h-11 w-11 rounded-full m3-hark-cta disabled:opacity-30 flex items-center justify-center cursor-pointer"
           >
             {loading ? (
@@ -926,12 +928,12 @@ export function ProSearchConsole({
           onSubmit();
         }
       }}
-      className="relative flex flex-wrap sm:flex-nowrap items-center gap-2"
+      className="relative flex flex-wrap items-center justify-center gap-2"
     >
       {/* Unified 3-Segment Hark Frosted Search Capsule: 歌名 | 歌手 | 来源 */}
-      <div className="relative flex-1 min-w-0 m3-hark-composer h-11 px-3 flex items-center gap-2">
+      <div className="@container relative flex-[1_1_25rem] min-w-0 m3-hark-composer h-11 px-3 flex items-center gap-2">
         {/* Segment 1: 歌名 */}
-        <div className="flex-[1.35] min-w-[110px] flex items-center gap-2">
+        <div className="flex-[1.35] min-w-0 flex items-center gap-2">
           <Music2
             size={14}
             className="text-[var(--muted-foreground)] shrink-0"
@@ -949,7 +951,7 @@ export function ProSearchConsole({
               if (!titleFocused) setTitleFocused(true);
             }}
             onKeyDown={handleTitleKeyDown}
-            placeholder="歌名"
+            placeholder={tr('歌名')}
             className="flex-1 min-w-0 bg-transparent text-[14px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
           />
         </div>
@@ -957,7 +959,7 @@ export function ProSearchConsole({
         <span className="h-4 w-px bg-[var(--border-strong)] shrink-0" />
 
         {/* Segment 2: 歌手 */}
-        <div className="flex-1 min-w-[80px] flex items-center gap-2">
+        <div className="flex-1 min-w-0 flex items-center gap-2">
           <User size={14} className="text-[var(--muted-foreground)] shrink-0" />
           <input
             type="text"
@@ -966,12 +968,12 @@ export function ProSearchConsole({
             onChange={(e) =>
               onFieldsChange({ ...fields, artist: e.target.value })
             }
-            placeholder="歌手"
+            placeholder={tr('歌手')}
             className="flex-1 min-w-0 bg-transparent text-[14px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
           />
         </div>
 
-        <span className="h-4 w-px bg-[var(--border-strong)] shrink-0 hidden md:block" />
+        <span className="h-4 w-px bg-[var(--border-strong)] shrink-0" />
 
         {/* Segment 3: 来源 */}
         <button
@@ -980,7 +982,8 @@ export function ProSearchConsole({
             setTitleFocused(false);
             setOpenPop((v) => (v === 'source' ? null : 'source'));
           }}
-          className="hidden md:inline-flex items-center gap-1.5 pl-1 pr-1.5 h-8 rounded-full hover:bg-[var(--accent)] text-[13px] text-[var(--foreground)]/85 shrink-0 cursor-pointer transition-colors"
+          title={sourceSummaryLabel}
+          className="inline-flex items-center gap-1.5 pl-1 pr-1.5 h-8 rounded-full hover:bg-[var(--accent)] text-[13px] text-[var(--foreground)]/85 shrink-0 cursor-pointer transition-colors"
         >
           <span className="flex items-center gap-0.5">
             {selection.providers.slice(0, 3).map((pid) => (
@@ -993,7 +996,7 @@ export function ProSearchConsole({
               />
             ))}
           </span>
-          <span className="truncate max-w-[96px]">{sourceSummaryLabel}</span>
+          <span className="@max-[380px]:sr-only truncate max-w-[96px]">{sourceSummaryLabel}</span>
           <ChevronDown size={12} className="text-[var(--muted-foreground)]" />
         </button>
 
@@ -1006,7 +1009,7 @@ export function ProSearchConsole({
         <button
           type="button"
           onClick={() => setOpenPop((v) => (v === 'album' ? null : 'album'))}
-          title={fields.album.trim() ? `专辑：${fields.album}` : '限定专辑'}
+          title={fields.album.trim() ? tr('专辑：{0}', fields.album) : tr('限定专辑')}
           className={`h-11 w-11 rounded-full flex items-center justify-center cursor-pointer ${
             openPop === 'album' || fields.album.trim()
               ? 'm3-hark-orb-btn m3-hark-orb-btn-active'
@@ -1021,7 +1024,7 @@ export function ProSearchConsole({
           onClick={() =>
             setOpenPop((v) => (v === 'version' ? null : 'version'))
           }
-          title={`版本：${activeVersionLabel}`}
+          title={tr('版本：{0}', activeVersionLabel)}
           className={`h-11 w-11 rounded-full flex items-center justify-center cursor-pointer ${
             openPop === 'version' || fields.version !== 'all'
               ? 'm3-hark-orb-btn m3-hark-orb-btn-active'
@@ -1034,7 +1037,7 @@ export function ProSearchConsole({
         <button
           type="submit"
           disabled={!canSubmit || loading}
-          title="检索"
+          title={tr('检索')}
           className="h-11 w-11 rounded-full m3-hark-cta disabled:opacity-30 flex items-center justify-center cursor-pointer"
         >
           {loading ? (

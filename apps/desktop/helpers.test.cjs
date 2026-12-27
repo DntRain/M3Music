@@ -102,9 +102,13 @@ test('clampWindowBounds handles multi-monitor placement and offscreen fallback',
 });
 
 test('formatTrayNowPlaying formats idle, playing, paused, and truncates long labels', () => {
+  assert.deepEqual(formatTrayNowPlaying({}, 'en-US'), {
+    tooltip: 'Aoko Music · Not playing',
+    statusLabel: 'Aoko Music · Not playing',
+  });
   assert.deepEqual(formatTrayNowPlaying({ title: '', isPlaying: false }), {
-    tooltip: 'M3 · 未播放',
-    statusLabel: 'M3 · 未播放',
+    tooltip: 'Aoko Music · 未播放',
+    statusLabel: 'Aoko Music · 未播放',
   });
 
   const playing = formatTrayNowPlaying({
@@ -113,7 +117,7 @@ test('formatTrayNowPlaying formats idle, playing, paused, and truncates long lab
     isPlaying: true,
   });
   assert.equal(playing.statusLabel, '▶ Bohemian Rhapsody — Queen');
-  assert.equal(playing.tooltip, 'M3 · ▶ Bohemian Rhapsody — Queen');
+  assert.equal(playing.tooltip, 'Aoko Music · ▶ Bohemian Rhapsody — Queen');
 
   const pausedLong = formatTrayNowPlaying({
     title: 'A Very Long Track Title That Exceeds Reasonable Tray Width Limits Quickly',

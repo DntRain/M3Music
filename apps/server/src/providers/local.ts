@@ -13,6 +13,8 @@ import {
 import type { M3Database } from '../storage/db.js';
 import type {
   MusicProvider,
+  ProviderRadioFeedResult,
+  ProviderRadioOptions,
   ProviderRuntimeContext,
   ProviderSearchOptions,
   ProviderSearchPageResult,
@@ -384,6 +386,56 @@ export const localProvider: MusicProvider = {
     return {
       items: records.map(localRecordToVariant),
       hasMore: false,
+    };
+  },
+
+  async getRadioFeed(
+    ctx: ProviderRuntimeContext,
+    opts: ProviderRadioOptions,
+  ): Promise<ProviderRadioFeedResult> {
+    const limit = Math.min(Math.max(opts.limit, 1), 30);
+    const exclude = opts.excludeProviderIds;
+
+    let seedMatches: SourceVariant[] = [];
+    if (opts.style?.trim()) {
+      const matched = ctx.db
+        .listLocalTracks(opts.style.trim(), limit)
+        .filter((r) => !exclude?.has(r.id))
+        .sort(() => Math.random() - 0.5)
+        .map(localRecordToVariant);
+      seedMatches = matched.slice(0, limit);
+    } else if (opts.seedTrack) {
+      const artist = opts.seedTrack.artists[0]?.trim();
+      if (artist) {
+        const matched = ctx.db
+          .listLocalTracks(artist, limit)
+          .filter(
+            (r) =>
+              r.id !== opts.seedTrack?.providerTrackId &&
+              !exclude?.has(r.id),
+          )
+          .sort(() => Math.random() - 0.5)
+          .map(localRecordToVariant);
+        seedMatches = matched.slice(0, Math.ceil(limit / 2));
+      }
+    }
+
+    const randomRecords = ctx.db.listRandomLocalTracks(limit, exclude);
+    const seen = new Set(seedMatches.map((x) => x.providerTrackId));
+    const merged: SourceVariant[] = [
+      ...seedMatches,
+      ...randomRecords
+        .map(localRecordToVariant)
+        .filter((x) => !seen.has(x.providerTrackId)),
+    ];
+
+    return {
+      items: merged.slice(0, limit),
+      reason: opts.style?.trim()
+        ? `风格 · ${opts.style.trim()}`
+        : seedMatches.length > 0
+          ? '相似漫游'
+          : '随机漫游',
     };
   },
 

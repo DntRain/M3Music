@@ -26,7 +26,7 @@ export async function getSystemMediaState(): Promise<SystemMediaState> {
         available: true,
         players: [],
         message: hasOwnM3Mpris
-          ? 'M3 自身 MPRIS 服务已接入系统媒体键/状态栏；暂无其他外部播放器'
+          ? 'Aoko Music 自身 MPRIS 服务已接入系统媒体键/状态栏；暂无其他外部播放器'
           : '未检测到正在运行的桌面音乐播放器 (MPRIS)',
       };
     }

@@ -3,11 +3,12 @@
 
   const CLI_SNIPPETS = {
     web: `git clone https://github.com/DntRain/M3Music.git
-cd M3Music && npm install
+cd M3Music && npm ci
 npm run dev`,
-    desktop: `npm run desktop
-./scripts/install-linux-desktop.sh`,
-    tui: `npm run build:tui
+    desktop: `npm ci
+npm run desktop`,
+    tui: `npm ci
+npm run build:tui
 ./apps/tui/target/release/m3-tui`,
   };
 

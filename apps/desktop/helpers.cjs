@@ -185,17 +185,15 @@ function truncateText(text, maxLen) {
   return `${str.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
 }
 
-function formatTrayNowPlaying(state) {
+function formatTrayNowPlaying(state, language = 'zh-CN') {
   const title = state && typeof state.title === 'string' ? state.title.trim() : '';
   const artist =
     state && typeof state.artist === 'string' ? state.artist.trim() : '';
   const isPlaying = Boolean(state && state.isPlaying);
 
   if (!title) {
-    return {
-      tooltip: 'M3 · 未播放',
-      statusLabel: 'M3 · 未播放',
-    };
+    const idle = language === 'en-US' ? 'Aoko Music · Not playing' : 'Aoko Music · 未播放';
+    return { tooltip: idle, statusLabel: idle };
   }
 
   const prefix = isPlaying ? '▶' : '⏸';
@@ -203,7 +201,7 @@ function formatTrayNowPlaying(state) {
   const shortArtist = truncateText(artist, 24);
   const trackText = shortArtist ? `${shortTitle} — ${shortArtist}` : shortTitle;
   const statusLabel = `${prefix} ${truncateText(trackText, 46)}`;
-  const tooltip = `M3 · ${prefix} ${truncateText(trackText, 64)}`;
+  const tooltip = `Aoko Music · ${prefix} ${truncateText(trackText, 64)}`;
 
   return { tooltip, statusLabel };
 }

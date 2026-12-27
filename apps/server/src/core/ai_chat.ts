@@ -3,6 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import {
+  DEEPSEEK_BASE_URL,
+  DEFAULT_AI_MODEL,
+  GEMINI_BASE_URL,
+  OPENAI_BASE_URL,
+  type AiGateway,
+} from '@m3/shared';
 import type {
   AiChatActionDirective,
   AiChatBackend,
@@ -24,12 +31,7 @@ import { getRecommendations, unifiedSearch } from './aggregator.js';
 const execFileAsync = promisify(execFile);
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
-export const DEFAULT_GEMINI_BASE_URL =
-  'https://generativelanguage.googleapis.com/v1beta';
-export const DEFAULT_OPENAI_BASE_URL = 'https://openrouter.ai/api/v1';
-export const LOCKED_AI_BACKEND: AiChatBackend = 'openai-compat';
-export const LOCKED_AI_MODEL = 'fast';
-export const DEFAULT_QUICK_BASE_URL = 'http://127.0.0.1:3426/v1';
+const DEFAULT_AI_BACKEND: AiChatBackend = 'openai-compat';
 export const DEFAULT_PERSONA_STYLE = '克制、懂音乐、不啰嗦';
 export const AI_CONFIG_KEY = 'ai_chat_config';
 
@@ -76,6 +78,7 @@ interface StoredAiChatRecord {
   thinkingLevel?: GeminiThinkingLevel;
   personaStyle?: string;
   apiKey?: string;
+  savedGateways?: (AiGateway & { apiKey?: string })[];
 }
 
 export interface ResolvedAiChatConfig {
@@ -99,31 +102,34 @@ export interface StructuredAiPlan {
 
 function defaultBaseUrlForBackend(backend: AiChatBackend): string {
   return backend === 'openai-compat'
-    ? DEFAULT_QUICK_BASE_URL
-    : DEFAULT_GEMINI_BASE_URL;
+    ? DEEPSEEK_BASE_URL
+    : GEMINI_BASE_URL;
 }
 
 function defaultModelForBackend(backend: AiChatBackend): string {
   return backend === 'openai-compat'
-    ? LOCKED_AI_MODEL
+    ? DEFAULT_AI_MODEL
     : DEFAULT_GEMINI_MODEL;
 }
 
 export function validateApiBaseUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim().replace(/\/+$/, '');
-  if (!trimmed) return '';
+  if (!trimmed) throw new Error('请填写 Base URL');
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
   } catch {
     throw new Error('Base URL 格式无效');
   }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error('Base URL 不能包含凭据、查询参数或片段');
+  }
   if (parsed.protocol === 'https:') {
     return parsed.toString().replace(/\/+$/, '');
   }
   if (parsed.protocol === 'http:') {
     const host = parsed.hostname.toLowerCase();
-    if (host === '127.0.0.1' || host === 'localhost' || host === '::1') {
+    if (host === '127.0.0.1' || host === 'localhost' || host === '[::1]') {
       return parsed.toString().replace(/\/+$/, '');
     }
     throw new Error('仅允许 HTTPS 地址或本机 localhost/127.0.0.1 HTTP 代理');
@@ -131,12 +137,20 @@ export function validateApiBaseUrl(rawUrl: string): string {
   throw new Error('Base URL 仅支持 http/https 协议');
 }
 
-export function getStoredAiChatConfig(db: M3Database): ResolvedAiChatConfig {
-  const raw = db.getAppSetting<StoredAiChatRecord>(AI_CONFIG_KEY) ?? {};
+function readAiRecord(db: M3Database): StoredAiChatRecord {
+  const record = db.getAppSetting<StoredAiChatRecord>(AI_CONFIG_KEY) ?? {};
+  // Retire the former bundled gateway without reusing its credentials.
+  if (!record.savedGateways && record.model === 'fast' && record.baseUrl === 'http://127.0.0.1:3426/v1') {
+    return { personaStyle: record.personaStyle, thinkingLevel: record.thinkingLevel };
+  }
+  return record;
+}
+
+function resolveAiRecord(raw: StoredAiChatRecord): ResolvedAiChatConfig {
   const backend: AiChatBackend =
     raw.backend && VALID_BACKENDS.has(raw.backend)
       ? raw.backend
-      : LOCKED_AI_BACKEND;
+      : DEFAULT_AI_BACKEND;
   const model =
     typeof raw.model === 'string' && raw.model.trim()
       ? raw.model.trim()
@@ -156,18 +170,14 @@ export function getStoredAiChatConfig(db: M3Database): ResolvedAiChatConfig {
 
   const dbKey = typeof raw.apiKey === 'string' ? raw.apiKey.trim() : '';
   let envKey = '';
-  if (backend === 'gemini-api') {
-    envKey = (
-      process.env.GEMINI_API_KEY ||
-      process.env.GOOGLE_API_KEY ||
-      ''
-    ).trim();
+  if (backend === 'gemini-api' && baseUrl === GEMINI_BASE_URL) {
+    envKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
   } else if (backend === 'openai-compat') {
-    envKey = (
-      process.env.OPENROUTER_API_KEY ||
-      process.env.OPENAI_API_KEY ||
-      ''
-    ).trim();
+    if (baseUrl === DEEPSEEK_BASE_URL) envKey = process.env.DEEPSEEK_API_KEY?.trim() || '';
+    if (baseUrl === OPENAI_BASE_URL) envKey = process.env.OPENAI_API_KEY?.trim() || '';
+    if (baseUrl === 'https://openrouter.ai/api/v1') {
+      envKey = process.env.OPENROUTER_API_KEY?.trim() || '';
+    }
   }
 
   const apiKey = dbKey || envKey;
@@ -191,14 +201,22 @@ export function getStoredAiChatConfig(db: M3Database): ResolvedAiChatConfig {
   };
 }
 
+export function getStoredAiChatConfig(db: M3Database): ResolvedAiChatConfig {
+  return resolveAiRecord(readAiRecord(db));
+}
+
 export function getPublicAiChatConfig(db: M3Database): AiChatConfigPublic {
-  const cfg = getStoredAiChatConfig(db);
+  const raw = readAiRecord(db);
+  const cfg = resolveAiRecord(raw);
   const hasApiKey = cfg.apiKey.length > 0;
   const configured = cfg.backend === 'agy-cli' ? true : hasApiKey;
   return {
     backend: cfg.backend,
     model: cfg.model,
     baseUrl: cfg.baseUrl,
+    savedGateways: raw.savedGateways?.map(({ backend, model, baseUrl, apiKey }) => ({
+      backend, model, baseUrl, hasApiKey: !!apiKey,
+    })),
     thinkingLevel: cfg.thinkingLevel,
     personaStyle: cfg.personaStyle,
     hasApiKey,
@@ -212,51 +230,39 @@ export function saveAiChatConfig(
   db: M3Database,
   patch: AiChatConfigUpdate,
 ): AiChatConfigPublic {
-  const existing = db.getAppSetting<StoredAiChatRecord>(AI_CONFIG_KEY) ?? {};
-  const prevBackend: AiChatBackend =
-    existing.backend && VALID_BACKENDS.has(existing.backend)
-      ? existing.backend
-      : LOCKED_AI_BACKEND;
-
-  let nextBackend = prevBackend;
-  if (patch.backend !== undefined) {
-    if (!VALID_BACKENDS.has(patch.backend)) {
-      throw new Error(`Unsupported backend: ${patch.backend}`);
-    }
-    nextBackend = patch.backend;
+  const existing = readAiRecord(db);
+  const previous = resolveAiRecord(existing);
+  const nextBackend = patch.backend ?? previous.backend;
+  if (!VALID_BACKENDS.has(nextBackend)) {
+    throw new Error(`Unsupported backend: ${nextBackend}`);
+  }
+  const nextThinkingLevel = patch.thinkingLevel ?? previous.thinkingLevel;
+  if (!VALID_THINKING_LEVELS.has(nextThinkingLevel)) {
+    throw new Error(`Unsupported thinkingLevel: ${nextThinkingLevel}`);
   }
 
-  let nextThinkingLevel: GeminiThinkingLevel =
-    existing.thinkingLevel && VALID_THINKING_LEVELS.has(existing.thinkingLevel)
-      ? existing.thinkingLevel
-      : 'medium';
-  if (patch.thinkingLevel !== undefined) {
-    if (!VALID_THINKING_LEVELS.has(patch.thinkingLevel)) {
-      throw new Error(`Unsupported thinkingLevel: ${patch.thinkingLevel}`);
-    }
-    nextThinkingLevel = patch.thinkingLevel;
-  }
+  const nextBaseUrl = patch.baseUrl !== undefined
+    ? validateApiBaseUrl(patch.baseUrl)
+    : nextBackend === previous.backend
+      ? previous.baseUrl
+      : defaultBaseUrlForBackend(nextBackend);
 
-  let nextModel = existing.model?.trim() || defaultModelForBackend(nextBackend);
-  if (patch.model !== undefined) {
-    nextModel = patch.model.trim() || defaultModelForBackend(nextBackend);
-  } else if (
-    nextBackend !== prevBackend &&
-    nextModel === defaultModelForBackend(prevBackend)
-  ) {
-    nextModel = defaultModelForBackend(nextBackend);
+  // A model name may be offered by multiple providers. Bind secrets to protocol and URL.
+  const matches = (g: AiGateway) => g.backend === nextBackend && g.baseUrl === nextBaseUrl;
+  const savedGateways = (existing.savedGateways ?? []).filter((g) => !matches(g));
+  const gateway = matches(previous) ? existing : existing.savedGateways?.find(matches);
+  if (!matches(previous) && existing.model && previous.backend !== 'agy-cli') {
+    savedGateways.push({
+      backend: previous.backend,
+      baseUrl: previous.baseUrl,
+      model: previous.model,
+      apiKey: existing.apiKey,
+    });
   }
-
-  let nextBaseUrl =
-    existing.baseUrl?.trim() || defaultBaseUrlForBackend(nextBackend);
-  if (patch.baseUrl !== undefined) {
-    const validated = validateApiBaseUrl(patch.baseUrl);
-    nextBaseUrl = validated || defaultBaseUrlForBackend(nextBackend);
-  } else if (
-    nextBackend !== prevBackend &&
-    nextBaseUrl === defaultBaseUrlForBackend(prevBackend)
-  ) {
-    nextBaseUrl = defaultBaseUrlForBackend(nextBackend);
+  const nextModel = patch.model?.trim() || gateway?.model ||
+    (nextBaseUrl === DEEPSEEK_BASE_URL ? DEFAULT_AI_MODEL : '');
+  if (!nextModel) {
+    throw new Error('请填写模型 ID');
   }
 
   const nextPersonaStyle =
@@ -264,7 +270,7 @@ export function saveAiChatConfig(
       ? patch.personaStyle.trim() || DEFAULT_PERSONA_STYLE
       : existing.personaStyle?.trim() || DEFAULT_PERSONA_STYLE;
 
-  let nextApiKey = existing.apiKey?.trim() || '';
+  let nextApiKey = gateway?.apiKey?.trim() || '';
   if (patch.clearApiKey) {
     nextApiKey = '';
   } else if (
@@ -282,6 +288,7 @@ export function saveAiChatConfig(
     thinkingLevel: nextThinkingLevel,
     personaStyle: nextPersonaStyle,
     ...(nextApiKey ? { apiKey: nextApiKey } : {}),
+    savedGateways,
   } satisfies StoredAiChatRecord);
 
   return getPublicAiChatConfig(db);
@@ -743,6 +750,7 @@ async function callGeminiApi(
 
     return fetchImpl(endpoint, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': cfg.apiKey,
@@ -771,13 +779,13 @@ async function callGeminiApi(
         includeThinking: false,
       });
     } else {
-      throw new Error(buildApiErrorMessage(res.status, errText));
+      throw new Error(buildApiErrorMessage(res.status, errText.replaceAll(cfg.apiKey, '[redacted]')));
     }
   }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(buildApiErrorMessage(res.status, errText));
+    throw new Error(buildApiErrorMessage(res.status, errText.replaceAll(cfg.apiKey, '[redacted]')));
   }
 
   const payload = (await res.json()) as unknown;
@@ -810,8 +818,11 @@ async function callOpenAiCompat(
     ? cfg.baseUrl
     : `${cfg.baseUrl}/chat/completions`;
 
+  const deepSeek = cfg.baseUrl === DEEPSEEK_BASE_URL;
+  const maxTokens = args.maxOutputTokens ?? 1200;
   const res = await fetchImpl(endpoint, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${cfg.apiKey}`,
@@ -819,15 +830,21 @@ async function callOpenAiCompat(
     body: JSON.stringify({
       model: cfg.model,
       messages,
-      temperature: 0.75,
-      max_tokens: args.maxOutputTokens ?? 1200,
+      ...(deepSeek && {
+        thinking: { type: 'disabled' },
+        ...(args.structured && { response_format: { type: 'json_object' } }),
+      }),
+      ...(cfg.baseUrl === OPENAI_BASE_URL
+        ? { max_completion_tokens: maxTokens }
+        : { max_tokens: maxTokens }),
     }),
     signal: AbortSignal.timeout(60_000),
   });
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(buildApiErrorMessage(res.status, errText));
+    const safeError = errText.replaceAll(cfg.apiKey, '[redacted]');
+    throw new Error(buildApiErrorMessage(res.status, safeError));
   }
 
   const payload = (await res.json()) as {
@@ -939,7 +956,7 @@ async function invokeConfiguredModel(
 
 function buildMusicSystemPrompt(cfg: ResolvedAiChatConfig): string {
   return [
-    '你是 M3 音乐工作台内置的 AI 音乐搭档。',
+    '你是 Aoko Music 内置的 AI 音乐搭档 Aoko。',
     `气质与文风：${cfg.personaStyle}。自然像懂音乐的朋友，禁用“咱们”“宝子们”“家人们”等油腻用语，不用浮夸感叹号；简短有观点，重点落在一首歌/一张专辑的听感、编曲质感、时代氛围或情绪切面上。`,
     '',
     '你必须只返回严格的 JSON 对象（不要用 Markdown 代码块包裹），字段如下：',

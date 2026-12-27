@@ -1,16 +1,18 @@
+import { tr, trackCount } from '../lib/i18n';
 import { useMemo, useRef, useState } from 'react';
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Compass,
   Heart,
   Loader2,
   PanelLeft,
-  PanelRight,
   Pause,
   Play,
   RefreshCw,
   Search,
+  Trophy,
 } from 'lucide-react';
 import type {
   CanonicalTrack,
@@ -22,40 +24,20 @@ import type {
 import { usePlayer } from '../contexts/PlayerContext';
 import { PROVIDER_UI_META, proxyImageUrl } from '../lib/api';
 import { CoverArt } from './CoverArt';
+import { ProviderIcon } from './ProviderIcon';
 import { HarkTopModeSwitcher, type TopCapsuleMode } from './SidebarHubView';
 import { TrackTable, type TrackTableRow } from './TrackTable';
 
 const CHART_SHELF_IDS = new Set([
+  'authority_billboard',
+  'authority_uk',
+  'authority_oricon',
+  'authority_beatport',
+  'authority_apple_us',
   'qq_hot',
   'qq_new',
   'deezer_chart',
 ]);
-
-function pickFeaturedShelves(
-  shelves: RecommendationShelf[],
-): RecommendationShelf[] {
-  const chosen: RecommendationShelf[] = [];
-  const usedProviders = new Set<string>();
-  const usedIds = new Set<string>();
-
-  for (const shelf of shelves) {
-    if (shelf.tracks.length === 0) continue;
-    if (shelf.provider !== 'mixed' && !usedProviders.has(shelf.provider)) {
-      chosen.push(shelf);
-      usedProviders.add(shelf.provider);
-      usedIds.add(shelf.id);
-      if (chosen.length >= 3) return chosen;
-    }
-  }
-
-  for (const shelf of shelves) {
-    if (shelf.tracks.length === 0 || usedIds.has(shelf.id)) continue;
-    chosen.push(shelf);
-    if (chosen.length >= 3) break;
-  }
-
-  return chosen;
-}
 
 function FeaturedHeroCard({
   shelf,
@@ -161,14 +143,14 @@ function FeaturedHeroCard({
         </div>
 
         {/* Bottom Frosted Caption Strip */}
-        <div className="relative z-10 px-4 py-3 backdrop-blur-md bg-black/35 border-t border-white/10 flex items-center justify-between gap-3">
+        <div className="relative z-10 px-4 py-3 bg-black/50 border-t border-white/10 flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="text-[14px] font-semibold text-white truncate leading-snug">
-              {shelf.title}
+              {tr(shelf.title)}
             </div>
             <div className="text-[11.5px] text-white/75 truncate mt-0.5">
               {topArtists ? `${topArtists} · ` : ''}
-              {shelf.tracks.length} 首
+              {trackCount(shelf.tracks.length)}
             </div>
           </div>
 
@@ -182,7 +164,7 @@ function FeaturedHeroCard({
                 onPlayShelf(shelf);
               }
             }}
-            title={isShelfPlaying ? '暂停' : '播放'}
+            title={isShelfPlaying ? tr('暂停') : tr('播放')}
             className="w-9 h-9 rounded-full bg-white/92 text-zinc-900 hover:bg-white hover:scale-105 shadow-md flex items-center justify-center shrink-0 cursor-pointer transition-all"
           >
             {isShelfPlaying ? (
@@ -217,7 +199,7 @@ function ShelfHeader({
           style={{ backgroundColor: meta?.color ?? '#a3a3a3' }}
         />
         <h2 className="text-[17px] font-semibold tracking-tight text-[var(--foreground)] truncate">
-          {shelf.title}
+          {tr(shelf.title)}
         </h2>
         <span className="text-[11px] font-mono text-[var(--muted-foreground)] shrink-0">
           {shelf.tracks.length}
@@ -231,7 +213,7 @@ function ShelfHeader({
           className="h-7 px-2.5 rounded-full border border-[var(--border)] bg-[var(--card)]/80 hover:bg-[var(--accent)] shadow-xs text-[11.5px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center gap-1 cursor-pointer transition-colors"
         >
           <Play size={10} fill="currentColor" />
-          <span>播放</span>
+          <span>{tr('播放')}</span>
         </button>
         {rightControls}
       </div>
@@ -275,7 +257,7 @@ function ArtworkCarouselShelf({
             <button
               type="button"
               onClick={() => scrollCarousel(-1)}
-              title="向左"
+              title={tr('向左')}
               className="h-7 w-7 rounded-full border border-[var(--border)] bg-[var(--card)]/70 hover:bg-[var(--accent)] flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer transition-colors"
             >
               <ChevronLeft size={14} />
@@ -283,7 +265,7 @@ function ArtworkCarouselShelf({
             <button
               type="button"
               onClick={() => scrollCarousel(1)}
-              title="向右"
+              title={tr('向右')}
               className="h-7 w-7 rounded-full border border-[var(--border)] bg-[var(--card)]/70 hover:bg-[var(--accent)] flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer transition-colors"
             >
               <ChevronRight size={14} />
@@ -332,11 +314,11 @@ function ArtworkCarouselShelf({
                     e.stopPropagation();
                     onToggleSave(track);
                   }}
-                  title={isSaved ? '取消收藏' : '收藏'}
-                  className={`absolute top-2 right-2 w-7 h-7 rounded-full backdrop-blur-md flex items-center justify-center transition-opacity cursor-pointer ${
+                  title={isSaved ? tr('取消收藏') : tr('收藏')}
+                  className={`absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center transition-opacity cursor-pointer ${
                     isSaved
-                      ? 'opacity-100 bg-black/55 text-[var(--primary)]'
-                      : 'opacity-0 group-hover:opacity-100 bg-black/55 text-white/90 hover:text-white'
+                      ? 'opacity-100 bg-black/68 text-[var(--primary)]'
+                      : 'opacity-0 group-hover:opacity-100 bg-black/65 text-white/90 hover:text-white'
                   }`}
                 >
                   <Heart size={12} fill={isSaved ? 'currentColor' : 'none'} />
@@ -344,7 +326,7 @@ function ArtworkCarouselShelf({
 
                 {/* Active EQ indicator bottom-left */}
                 {isCurrent && isPlaying && (
-                  <div className="absolute bottom-2.5 left-2.5 px-1.5 py-1 rounded-md bg-black/55 backdrop-blur-md pointer-events-none">
+                  <div className="absolute bottom-2.5 left-2.5 px-1.5 py-1 rounded-md bg-black/68 pointer-events-none">
                     <span className="m3-eq" aria-hidden="true">
                       <span />
                       <span />
@@ -364,8 +346,8 @@ function ArtworkCarouselShelf({
                       onPlayShelfTrack(track, shelf);
                     }
                   }}
-                  title={isCurrent && isPlaying ? '暂停' : '播放'}
-                  className={`absolute bottom-2 right-2 w-8 h-8 rounded-full bg-black/65 hover:bg-black/80 backdrop-blur-md text-white shadow-md flex items-center justify-center transition-all cursor-pointer ${
+                  title={isCurrent && isPlaying ? tr('暂停') : tr('播放')}
+                  className={`absolute bottom-2 right-2 w-8 h-8 rounded-full bg-black/72 hover:bg-black/88 text-white shadow-md flex items-center justify-center transition-all cursor-pointer ${
                     isCurrent
                       ? 'opacity-100'
                       : 'opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0'
@@ -456,7 +438,7 @@ function RankedChartGridShelf({
               onClick={onToggleExpand}
               className="h-7 px-2.5 rounded-full text-[11.5px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer transition-colors"
             >
-              {isExpanded ? '收起' : '全部'}
+              {isExpanded ? tr('收起') : tr('全部')}
             </button>
           ) : undefined
         }
@@ -566,7 +548,7 @@ function RankedChartGridShelf({
                     e.stopPropagation();
                     onToggleSave(track);
                   }}
-                  title={isSaved ? '取消收藏' : '收藏'}
+                  title={isSaved ? tr('取消收藏') : tr('收藏')}
                   className={`p-1.5 rounded-md transition-opacity cursor-pointer shrink-0 ${
                     isSaved
                       ? 'opacity-100 text-[var(--primary)]'
@@ -596,8 +578,6 @@ export function RecommendView({
   playlists,
   selectedTrackId,
   savedIds,
-  inspectorOpen,
-  onToggleInspector,
   onRefresh,
   onToggleSave,
   onAddToPlaylist,
@@ -614,8 +594,6 @@ export function RecommendView({
   playlists: Playlist[];
   selectedTrackId?: string;
   savedIds: Set<string>;
-  inspectorOpen: boolean;
-  onToggleInspector: () => void;
   onRefresh: () => void;
   onToggleSave: (track: CanonicalTrack) => void;
   onAddToPlaylist: (playlistId: string, track: CanonicalTrack) => void;
@@ -623,36 +601,45 @@ export function RecommendView({
 }) {
   const { activeTrack, isPlaying, playTrack, togglePlay } = usePlayer();
   const [filter, setFilter] = useState<'all' | ProviderId>('all');
+  const [showPlatformShelves, setShowPlatformShelves] = useState(false);
   const [expandedShelves, setExpandedShelves] = useState<
     Record<string, boolean>
   >({});
 
-  const availableProviders = useMemo(() => {
+  const authorityShelves = useMemo(() => {
     if (!data) return [];
+    return data.shelves.filter((s) => s.category === 'authority');
+  }, [data]);
+
+  const platformShelves = useMemo(() => {
+    if (!data) return [];
+    return data.shelves.filter((s) => s.category !== 'authority');
+  }, [data]);
+
+  const availableProviders = useMemo(() => {
     const seen = new Set<ProviderId>();
     const out: ProviderId[] = [];
-    for (const s of data.shelves) {
+    for (const s of platformShelves) {
       if (s.provider !== 'mixed' && !seen.has(s.provider)) {
         seen.add(s.provider);
         out.push(s.provider);
       }
     }
     return out;
-  }, [data]);
+  }, [platformShelves]);
 
   const effectiveFilter =
     filter === 'all' || availableProviders.includes(filter) ? filter : 'all';
 
-  const visibleShelves: RecommendationShelf[] = useMemo(() => {
-    if (!data) return [];
-    if (effectiveFilter === 'all') return data.shelves;
-    return data.shelves.filter((s) => s.provider === effectiveFilter);
-  }, [data, effectiveFilter]);
+  const visiblePlatformShelves: RecommendationShelf[] = useMemo(() => {
+    if (effectiveFilter === 'all') return platformShelves;
+    return platformShelves.filter((s) => s.provider === effectiveFilter);
+  }, [platformShelves, effectiveFilter]);
 
-  const featuredShelves = useMemo(() => {
-    if (effectiveFilter !== 'all' || visibleShelves.length < 2) return [];
-    return pickFeaturedShelves(visibleShelves);
-  }, [effectiveFilter, visibleShelves]);
+  const featuredAuthorityShelves = useMemo(() => {
+    if (authorityShelves.length < 2) return [];
+    return authorityShelves.slice(0, 3);
+  }, [authorityShelves]);
 
   const toggleExpand = (shelfId: string) => {
     setExpandedShelves((prev) => ({ ...prev, [shelfId]: !prev[shelfId] }));
@@ -667,31 +654,20 @@ export function RecommendView({
     onInspectTrack(track);
   };
 
-  const pageTitle =
-    effectiveFilter === 'all'
-      ? '推荐'
-      : PROVIDER_UI_META[effectiveFilter]?.name ?? effectiveFilter;
+  const pageTitle = tr('权威榜单');
 
   return (
     <div className="flex flex-col flex-1 min-h-0 bg-transparent">
       {/* Clean Minimal Top Window Bar */}
       <header
-        style={
-          !inspectorOpen
-            ? {
-                paddingRight:
-                  'max(1.5rem, var(--workspace-native-controls-inset))',
-              }
-            : undefined
-        }
-        className="relative h-[var(--workspace-topbar-height)] pl-5 pr-6 lg:pr-8 flex items-center justify-between gap-3 shrink-0 drag-region"
+        className="relative m3-workspace-header flex items-center justify-between gap-3 shrink-0 drag-region"
       >
         <div className="flex items-center gap-2 min-w-0 text-[13px]">
           {!sidebarOpen && !compactMode && (
             <button
               type="button"
               onClick={onToggleSidebar}
-              title="展开侧栏 (⌘B)"
+              title={tr('展开侧栏 (⌘B)')}
               className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center cursor-pointer no-drag"
             >
               <PanelLeft size={16} strokeWidth={1.85} />
@@ -701,7 +677,7 @@ export function RecommendView({
             <button
               type="button"
               onClick={onOpenPalette}
-              title="全局搜索与命令 (⌘K)"
+              title={tr('全局搜索与命令 (⌘K)')}
               className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center cursor-pointer no-drag"
             >
               <Search size={16} strokeWidth={1.85} />
@@ -722,78 +698,49 @@ export function RecommendView({
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            title="刷新"
+            title={tr('刷新')}
             className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center disabled:opacity-45 cursor-pointer no-drag"
           >
             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
           </button>
-
-          {!compactMode && (
-            <button
-              type="button"
-              onClick={onToggleInspector}
-              title={inspectorOpen ? '收起详情' : '展开详情'}
-              className={`h-11 w-11 rounded-full flex items-center justify-center cursor-pointer no-drag ${
-                inspectorOpen
-                  ? 'm3-hark-orb-btn m3-hark-orb-btn-active'
-                  : 'm3-hark-orb-btn'
-              }`}
-            >
-              <PanelRight size={15.5} strokeWidth={1.85} />
-            </button>
-          )}
         </div>
       </header>
 
       {/* Wide Editorial Scroll Canvas */}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-[var(--workspace-content-max-width)] mx-auto px-6 lg:px-8 pt-2 pb-12">
-          {/* Editorial Page Header + Platform Pills */}
+          {/* Editorial Page Header */}
           <div className="pb-4 mb-7 border-b border-[var(--border)] flex flex-wrap items-end justify-between gap-4">
-            <h1 className="text-[28px] font-semibold tracking-[-0.03em] text-[var(--foreground)] leading-none">
-              {pageTitle}
-            </h1>
+            <div className="flex items-center gap-2.5">
+              <Trophy size={22} className="text-[var(--foreground)]/80" />
+              <h1 className="text-[28px] font-semibold tracking-[-0.03em] text-[var(--foreground)] leading-none">
+                {pageTitle}
+              </h1>
+            </div>
 
-            {availableProviders.length > 1 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-drag pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => setFilter('all')}
-                  className={`h-8 px-3.5 rounded-full text-[12px] shrink-0 cursor-pointer m3-press ${
-                    effectiveFilter === 'all'
-                      ? 'm3-hark-cta font-medium'
-                      : 'm3-hark-action-btn text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+            {platformShelves.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowPlatformShelves((v) => !v)}
+                className="h-8 px-3.5 rounded-full m3-hark-action-btn text-[12px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center gap-2 cursor-pointer m3-press"
+              >
+                <span className="inline-flex items-center gap-1">
+                  {availableProviders.slice(0, 4).map((pid) => (
+                    <ProviderIcon key={pid} provider={pid} size={12} />
+                  ))}
+                </span>
+                <span>
+                  {showPlatformShelves
+                    ? tr('收起各平台推荐')
+                    : tr('各平台推荐 ({0})', platformShelves.length)}
+                </span>
+                <ChevronDown
+                  size={13}
+                  className={`transition-transform duration-200 ${
+                    showPlatformShelves ? 'rotate-180' : ''
                   }`}
-                >
-                  全部
-                </button>
-                {availableProviders.map((pid) => {
-                  const meta = PROVIDER_UI_META[pid];
-                  const active = effectiveFilter === pid;
-                  return (
-                    <button
-                      key={pid}
-                      type="button"
-                      onClick={() => setFilter(pid)}
-                      className={`h-8 px-3.5 rounded-full text-[12px] shrink-0 inline-flex items-center gap-1.5 cursor-pointer m3-press ${
-                        active
-                          ? 'm3-hark-cta font-medium'
-                          : 'm3-hark-action-btn text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                      }`}
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{
-                          backgroundColor: active
-                            ? 'currentColor'
-                            : meta?.color ?? '#a3a3a3',
-                        }}
-                      />
-                      <span>{meta?.name ?? pid}</span>
-                    </button>
-                  );
-                })}
-              </div>
+                />
+              </button>
             )}
           </div>
 
@@ -806,40 +753,37 @@ export function RecommendView({
           {!data && loading && (
             <div className="flex items-center justify-center py-24 gap-2 text-xs text-[var(--muted-foreground)]">
               <Loader2 size={14} className="animate-spin" />
-              <span>加载中...</span>
+              <span>{tr('加载中...')}</span>
             </div>
           )}
 
-          {data && visibleShelves.length === 0 && !loading && (
-            <div className="flex flex-col items-center justify-center py-24 gap-2 text-xs text-[var(--muted-foreground)]">
-              <Compass size={18} className="opacity-35" />
-              <span>暂无推荐</span>
-            </div>
-          )}
+          {data &&
+            authorityShelves.length === 0 &&
+            platformShelves.length === 0 &&
+            !loading && (
+              <div className="flex flex-col items-center justify-center py-24 gap-2 text-xs text-[var(--muted-foreground)]">
+                <Compass size={18} className="opacity-35" />
+                <span>{tr('暂无榜单数据')}</span>
+              </div>
+            )}
 
-          {visibleShelves.length > 0 && (
+          {authorityShelves.length > 0 && (
             <div className="space-y-9">
-              {/* Section A: Apple Music Featured Hero Editorial Row */}
-              {featuredShelves.length >= 2 && (
+              {/* Featured Global Authoritative Charts Hero Row */}
+              {featuredAuthorityShelves.length >= 2 && (
                 <section>
                   <div className="flex items-center justify-between pb-3">
                     <h2 className="text-[17px] font-semibold tracking-tight text-[var(--foreground)]">
-                      精选
+                      {tr('全球风向标')}
                     </h2>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-                    {featuredShelves.map((shelf, idx) => (
+                    {featuredAuthorityShelves.map((shelf) => (
                       <FeaturedHeroCard
                         key={`hero_${shelf.id}`}
                         shelf={shelf}
-                        kickerPrefix={
-                          idx === 0
-                            ? '精选'
-                            : idx === 1
-                              ? '榜单'
-                              : '推荐'
-                        }
-                        onSelectPlatform={(pid) => setFilter(pid)}
+                        kickerPrefix={tr(shelf.subtitle || '权威榜单')}
+                        onSelectPlatform={() => {}}
                         onPlayShelf={(s) => {
                           if (s.tracks[0]) playShelfTrack(s.tracks[0], s);
                         }}
@@ -853,44 +797,129 @@ export function RecommendView({
                 </section>
               )}
 
-              {/* Section B: Alternating Artwork Carousels & Ranked Chart Grids */}
-              {visibleShelves.map((shelf, idx) => {
-                const isChart = CHART_SHELF_IDS.has(shelf.id);
-                const useRankedGrid =
-                  effectiveFilter === 'all'
-                    ? isChart && shelf.id !== 'qq_new'
-                    : isChart || idx % 2 === 1;
+              {/* Authoritative Ranked Charts */}
+              {authorityShelves.map((shelf) => (
+                <RankedChartGridShelf
+                  key={shelf.id}
+                  shelf={shelf}
+                  isExpanded={Boolean(expandedShelves[shelf.id])}
+                  forceTable={false}
+                  selectedTrackId={selectedTrackId}
+                  savedIds={savedIds}
+                  playlists={playlists}
+                  onToggleExpand={() => toggleExpand(shelf.id)}
+                  onInspectTrack={onInspectTrack}
+                  onToggleSave={onToggleSave}
+                  onAddToPlaylist={onAddToPlaylist}
+                  onPlayShelfTrack={playShelfTrack}
+                />
+              ))}
+            </div>
+          )}
 
-                if (useRankedGrid) {
-                  return (
-                    <RankedChartGridShelf
-                      key={shelf.id}
-                      shelf={shelf}
-                      isExpanded={Boolean(expandedShelves[shelf.id])}
-                      forceTable={effectiveFilter !== 'all'}
-                      selectedTrackId={selectedTrackId}
-                      savedIds={savedIds}
-                      playlists={playlists}
-                      onToggleExpand={() => toggleExpand(shelf.id)}
-                      onInspectTrack={onInspectTrack}
-                      onToggleSave={onToggleSave}
-                      onAddToPlaylist={onAddToPlaylist}
-                      onPlayShelfTrack={playShelfTrack}
-                    />
-                  );
-                }
-
-                return (
-                  <ArtworkCarouselShelf
-                    key={shelf.id}
-                    shelf={shelf}
-                    savedIds={savedIds}
-                    onInspectTrack={onInspectTrack}
-                    onToggleSave={onToggleSave}
-                    onPlayShelfTrack={playShelfTrack}
+          {/* Per-Platform Recommendations — Hidden by default until user manually opens */}
+          {platformShelves.length > 0 && (
+            <div className="mt-10 pt-6 border-t border-[var(--border)]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowPlatformShelves((v) => !v)}
+                  className="inline-flex items-center gap-2.5 text-[15px] font-medium text-[var(--foreground)] hover:opacity-85 cursor-pointer"
+                >
+                  <span>{tr('各平台自带推荐')}</span>
+                  <span className="text-[12px] font-mono text-[var(--muted-foreground)]">
+                    {platformShelves.length}
+                  </span>
+                  <ChevronDown
+                    size={15}
+                    className={`text-[var(--muted-foreground)] transition-transform duration-200 ${
+                      showPlatformShelves ? 'rotate-180' : ''
+                    }`}
                   />
-                );
-              })}
+                </button>
+
+                {showPlatformShelves && availableProviders.length > 1 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-drag pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setFilter('all')}
+                      className={`h-8 px-3 rounded-full text-[12px] shrink-0 cursor-pointer m3-press ${
+                        effectiveFilter === 'all'
+                          ? 'm3-hark-cta font-medium'
+                          : 'm3-hark-action-btn text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                      }`}
+                    >
+                      {tr('全部')}
+                    </button>
+                    {availableProviders.map((pid) => {
+                      const meta = PROVIDER_UI_META[pid];
+                      const active = effectiveFilter === pid;
+                      return (
+                        <button
+                          key={pid}
+                          type="button"
+                          onClick={() => setFilter(pid)}
+                          title={meta?.name ?? pid}
+                          aria-label={meta?.name ?? pid}
+                          className={`h-8 w-8 rounded-full shrink-0 inline-flex items-center justify-center cursor-pointer m3-press ${
+                            active
+                              ? 'm3-hark-cta'
+                              : 'm3-hark-action-btn text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                          }`}
+                        >
+                          <ProviderIcon
+                            provider={pid}
+                            size={15}
+                            colored={!active}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {showPlatformShelves && (
+                <div className="mt-6 space-y-9">
+                  {visiblePlatformShelves.map((shelf, idx) => {
+                    const isChart = CHART_SHELF_IDS.has(shelf.id);
+                    const useRankedGrid =
+                      effectiveFilter === 'all'
+                        ? isChart && shelf.id !== 'qq_new'
+                        : isChart || idx % 2 === 1;
+
+                    if (useRankedGrid) {
+                      return (
+                        <RankedChartGridShelf
+                          key={shelf.id}
+                          shelf={shelf}
+                          isExpanded={Boolean(expandedShelves[shelf.id])}
+                          forceTable={effectiveFilter !== 'all'}
+                          selectedTrackId={selectedTrackId}
+                          savedIds={savedIds}
+                          playlists={playlists}
+                          onToggleExpand={() => toggleExpand(shelf.id)}
+                          onInspectTrack={onInspectTrack}
+                          onToggleSave={onToggleSave}
+                          onAddToPlaylist={onAddToPlaylist}
+                          onPlayShelfTrack={playShelfTrack}
+                        />
+                      );
+                    }
+
+                    return (
+                      <ArtworkCarouselShelf
+                        key={shelf.id}
+                        shelf={shelf}
+                        savedIds={savedIds}
+                        onInspectTrack={onInspectTrack}
+                        onToggleSave={onToggleSave}
+                        onPlayShelfTrack={playShelfTrack}
+                      />
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

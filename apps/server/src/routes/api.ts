@@ -10,8 +10,6 @@ import { z } from 'zod';
 import type { CanonicalTrack, ProviderId } from '@m3/shared';
 import { controlSystemMedia, getSystemMediaState } from '../bridge/mpris.js';
 import {
-  LOCKED_AI_BACKEND,
-  LOCKED_AI_MODEL,
   getPublicAiChatConfig,
   runAiMusicChat,
   saveAiChatConfig,
@@ -31,6 +29,8 @@ import {
   searchEntities,
 } from '../core/search_extras.js';
 import { buildTrackDossier } from '../core/dossier.js';
+import { resolveFallbackSources } from '../core/fallback.js';
+import { getRadioFeed, listAvailableRadioSources } from '../core/radio.js';
 import { getSkyWeatherSnapshot } from '../core/sky_weather.js';
 import { getAppleCredentials } from '../providers/apple.js';
 import { parsePastedAuthInput } from '../providers/auth_parser.js';
@@ -138,6 +138,8 @@ export function createApiRouter(
     return c.json({
       ok: true,
       service: 'm3-server',
+      name: 'Aoko Music',
+      version: '0.2.0',
       timestamp: new Date().toISOString(),
     });
   });
@@ -316,7 +318,7 @@ export function createApiRouter(
 
   function renderOAuthCallbackHtml(ok: boolean, message: string): string {
     const safeMsg = escapeHtmlText(message);
-    return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>M3 OAuth</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#f1f3f7;font-family:-apple-system,system-ui,sans-serif}div{padding:28px 36px;border:1px solid rgba(255,255,255,.1);border-radius:14px;background:#111;text-align:center}h2{margin:0 0 8px;font-size:16px;font-weight:600;color:${ok ? '#34d399' : '#fb7185'}}p{margin:0;font-size:13px;color:#a3a3a3}</style></head><body><div><h2>${ok ? '授权成功' : '授权失败'}</h2><p>${safeMsg}</p></div></body></html>`;
+    return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Aoko Music OAuth</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#f1f3f7;font-family:-apple-system,system-ui,sans-serif}div{padding:28px 36px;border:1px solid rgba(255,255,255,.1);border-radius:14px;background:#111;text-align:center}h2{margin:0 0 8px;font-size:16px;font-weight:600;color:${ok ? '#34d399' : '#fb7185'}}p{margin:0;font-size:13px;color:#a3a3a3}</style></head><body><div><h2>${ok ? '授权成功' : '授权失败'}</h2><p>${safeMsg}</p></div></body></html>`;
   }
 
   api.post('/auth/ytmusic/oauth/start', async (c) => {
@@ -482,7 +484,7 @@ export function createApiRouter(
       entry.status = 'done';
       entry.account = account;
       return c.html(
-        renderOAuthCallbackHtml(true, '授权成功，请返回 M3 桌面应用'),
+        renderOAuthCallbackHtml(true, '授权成功，请返回 Aoko Music 桌面应用'),
       );
     } catch (err) {
       entry.status = 'error';
@@ -835,6 +837,133 @@ export function createApiRouter(
     const result = await getRecommendations(registry, db, {
       providers,
       refresh,
+    });
+    return c.json(result);
+  });
+
+  // --- Radio / Roaming FM ---
+  api.get('/radio/sources', (c) => {
+    return c.json({ sources: listAvailableRadioSources(registry) });
+  });
+
+  api.post('/radio/feed', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        source: z.string().optional(),
+        mode: z.enum(['seed', 'style', 'taste']).optional(),
+        style: z.string().max(60).optional(),
+        channel: z.string().optional(),
+        seedTrack: z
+          .object({
+            title: z.string().min(1),
+            artists: z.array(z.string()).default([]),
+            canonicalId: z.string().optional(),
+            provider: z.string().optional(),
+            providerTrackId: z.string().optional(),
+          })
+          .optional(),
+        excludeIds: z.array(z.string()).max(500).optional(),
+        cursors: z.record(z.string()).optional(),
+        limit: z.number().int().min(1).max(30).optional(),
+      })
+      .safeParse(body);
+
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid radio feed payload' }, 400);
+    }
+
+    const data = parsed.data;
+    const sourceParam =
+      data.source && data.source !== 'mixed'
+        ? (data.source as ProviderId)
+        : undefined;
+    const result = await getRadioFeed(registry, db, {
+      source: sourceParam,
+      mode: data.mode,
+      style: data.style,
+      channel: data.channel,
+      seedTrack: data.seedTrack
+        ? {
+            title: data.seedTrack.title,
+            artists: data.seedTrack.artists,
+            canonicalId: data.seedTrack.canonicalId,
+            provider: data.seedTrack.provider as ProviderId | undefined,
+            providerTrackId: data.seedTrack.providerTrackId,
+          }
+        : undefined,
+      excludeIds: data.excludeIds,
+      cursors: data.cursors,
+      limit: data.limit,
+    });
+    return c.json(result);
+  });
+
+  api.post('/radio/dislike', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = z
+      .object({
+        canonicalId: z.string().min(1),
+        title: z.string().optional(),
+        artists: z.array(z.string()).optional(),
+      })
+      .safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid radio dislike payload' }, 400);
+    }
+    db.addRadioDislike(
+      parsed.data.canonicalId,
+      parsed.data.title ?? '',
+      parsed.data.artists ?? [],
+    );
+    return c.json({ ok: true });
+  });
+
+  api.delete('/radio/dislike/:canonicalId', (c) => {
+    const canonicalId = decodeURIComponent(c.req.param('canonicalId'));
+    db.removeRadioDislike(canonicalId);
+    return c.json({ ok: true });
+  });
+
+  api.delete('/radio/dislikes', (c) => {
+    db.clearRadioDislikes();
+    return c.json({ ok: true });
+  });
+
+  // --- Fast Cross-Source Playback Fallback Resolver ---
+  api.post('/tracks/resolve-fallback', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = z
+      .object({
+        title: z.string().min(1),
+        artists: z.array(z.string()).default([]),
+        album: z.string().optional(),
+        durationMs: z.number().optional(),
+        isrc: z.string().optional(),
+        canonicalId: z.string().optional(),
+        versionTag: z
+          .enum(['live', 'instrumental', 'remix', 'cover', 'acoustic'])
+          .optional(),
+        excludeProviders: z.array(z.string()).optional(),
+        preferFullLengthOnly: z.boolean().optional(),
+      })
+      .safeParse(body);
+
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid fallback resolve payload' }, 400);
+    }
+
+    const data = parsed.data;
+    const result = await resolveFallbackSources(registry, db, {
+      title: data.title,
+      artists: data.artists,
+      album: data.album,
+      durationMs: data.durationMs,
+      isrc: data.isrc,
+      canonicalId: data.canonicalId,
+      versionTag: data.versionTag,
+      excludeProviders: data.excludeProviders as ProviderId[] | undefined,
+      preferFullLengthOnly: data.preferFullLengthOnly,
     });
     return c.json(result);
   });
@@ -1195,14 +1324,39 @@ export function createApiRouter(
     headers: Record<string, string>,
     forcedMimeType: string,
     signal?: AbortSignal,
+    connectTimeoutMs = 6000,
   ): Promise<Response> {
-    const upstream = await fetch(url, {
-      headers: {
-        ...headers,
-        ...(rangeHeader ? { Range: rangeHeader } : {}),
-      },
-      signal,
-    });
+    const connectController = new AbortController();
+    const onParentAbort = () => connectController.abort(signal?.reason);
+    if (signal) {
+      if (signal.aborted) {
+        connectController.abort(signal.reason);
+      } else {
+        signal.addEventListener('abort', onParentAbort, { once: true });
+      }
+    }
+    const timer = setTimeout(() => {
+      connectController.abort(
+        new DOMException('Upstream audio connection timed out', 'TimeoutError'),
+      );
+    }, connectTimeoutMs);
+
+    let upstream: Response;
+    try {
+      upstream = await fetch(url, {
+        headers: {
+          ...headers,
+          ...(rangeHeader ? { Range: rangeHeader } : {}),
+        },
+        signal: connectController.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+      if (signal) {
+        signal.removeEventListener('abort', onParentAbort);
+      }
+    }
+
     const outHeaders = new Headers();
     for (const h of ['content-length', 'content-range', 'accept-ranges']) {
       const v = upstream.headers.get(h);
@@ -1219,6 +1373,14 @@ export function createApiRouter(
       status: upstream.status,
       headers: outHeaders,
     });
+  }
+
+  function makeBoundedSignal(
+    parent: AbortSignal | undefined,
+    timeoutMs: number,
+  ): AbortSignal {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    return parent ? AbortSignal.any([parent, timeout]) : timeout;
   }
 
   api.get('/stream/bilibili/:bvid', async (c) => {
@@ -1239,7 +1401,7 @@ export function createApiRouter(
       const stream = await resolveBilibiliAudioStream(
         bvid,
         config,
-        c.req.raw.signal,
+        makeBoundedSignal(c.req.raw.signal, 5500),
       );
       let res = await proxyAudioUrl(
         range,
@@ -1279,7 +1441,7 @@ export function createApiRouter(
       const stream = await resolveYouTubeAudioStream(
         videoId,
         config,
-        c.req.raw.signal,
+        makeBoundedSignal(c.req.raw.signal, 5500),
       );
       if ('error' in stream) {
         return c.json({ error: stream.error }, stream.status as 403);
@@ -1309,7 +1471,11 @@ export function createApiRouter(
     const range = c.req.header('range');
 
     try {
-      const resolved = await resolveQQStreamUrl(mid, config, c.req.raw.signal);
+      const resolved = await resolveQQStreamUrl(
+        mid,
+        config,
+        makeBoundedSignal(c.req.raw.signal, 5000),
+      );
       if ('error' in resolved) {
         return c.json({ error: resolved.error }, resolved.status as 403);
       }
@@ -1462,7 +1628,7 @@ export function createApiRouter(
     return c.json(state);
   });
 
-  // --- AI Music Chat (Locked Quick OpenAI-compatible Gateway) ---
+  // --- AI Music Chat ---
   api.get('/ai/config', (c) => {
     return c.json(getPublicAiChatConfig(db));
   });
@@ -1471,8 +1637,8 @@ export function createApiRouter(
     const body = await c.req.json().catch(() => null);
     const parsed = z
       .object({
-        backend: z.enum(['gemini-api', 'openai-compat', 'agy-cli']).optional(),
-        model: z.string().max(160).optional(),
+        backend: z.enum(['gemini-api', 'openai-compat']).optional(),
+        model: z.string().trim().min(1).max(160).optional(),
         baseUrl: z.string().max(400).optional(),
         thinkingLevel: z.enum(['low', 'medium', 'high', 'xhigh']).optional(),
         personaStyle: z.string().max(300).optional(),
@@ -1486,11 +1652,7 @@ export function createApiRouter(
     }
 
     try {
-      const updated = saveAiChatConfig(db, {
-        ...parsed.data,
-        backend: LOCKED_AI_BACKEND,
-        model: LOCKED_AI_MODEL,
-      });
+      const updated = saveAiChatConfig(db, parsed.data);
       return c.json(updated);
     } catch (err) {
       return c.json(

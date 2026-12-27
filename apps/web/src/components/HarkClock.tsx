@@ -1,3 +1,4 @@
+import { tr } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 
 function RollingText({
@@ -84,9 +85,7 @@ function formatHarkRailParts(date: Date, use24Hour: boolean) {
 
 /**
  * Faithful Hark left-margin clock (`._5tom1z0` inside `.jb6aoa9` + `.jpeo2s5` gutter):
- * - Measures real stage width via ResizeObserver so it only shows when the open
- *   left sky gutter (`(stageWidth - 512) / 2`) cleanly fits the clock (>= 184px),
- *   preventing overlap at ANY window or inspector width.
+ * - Only show the clock when it fits beside the current content column.
  * - Uses Hark's exact blur-reveal transition (200ms delay / 500ms in, 150ms blur out)
  *   and fluid typography (`clamp(32px, 3.2vw, 48px)`, line-height 1, -0.02em).
  */
@@ -103,7 +102,9 @@ export function HarkClock({
   const [anchoredTs, setAnchoredTs] = useState<number | null>(null);
   const [use24Hour, setUse24Hour] = useState(false);
   const [driftY, setDriftY] = useState(0);
-  const [hasRoom, setHasRoom] = useState(true);
+  const [hasRoom, setHasRoom] = useState(false);
+  const isEmpty = messageCount === 0;
+  const clockRef = useRef<HTMLElement>(null);
   const lastScrollTopRef = useRef(0);
   const settleTimerRef = useRef<number | null>(null);
 
@@ -121,24 +122,27 @@ export function HarkClock({
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Measure real left sky gutter width (matches Hark's .jpeo2s5 geometry)
+  // Show the clock only when it fits in the current column's left gutter.
   useEffect(() => {
     const scroller = scrollContainerRef?.current;
-    if (!scroller) return;
+    const content = scroller?.firstElementChild;
+    const clock = clockRef.current;
+    if (!visible || !scroller || !content || !clock) return;
 
     const checkWidth = () => {
-      const stageW = scroller.clientWidth;
-      // Centered 512px chat column leaves (stageW - 512) / 2 open sky on the left
-      const leftGutter = (stageW - 512) / 2;
-      setHasRoom(leftGutter >= 184);
+      const padding = parseFloat(getComputedStyle(content).paddingLeft);
+      const leftGutter = (scroller.clientWidth - content.clientWidth) / 2 + padding;
+      setHasRoom(leftGutter >= clock.offsetWidth + 16);
     };
 
     checkWidth();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(checkWidth);
     ro.observe(scroller);
+    ro.observe(content);
+    ro.observe(clock);
     return () => ro.disconnect();
-  }, [scrollContainerRef]);
+  }, [scrollContainerRef, visible, isEmpty]);
 
   // Sync left-rail timestamp to the message aligned near viewport midpoint
   useEffect(() => {
@@ -223,6 +227,7 @@ export function HarkClock({
 
   return (
     <aside
+      ref={clockRef}
       aria-hidden={!effectiveVisible}
       aria-label="Current date and time"
       className={`pointer-events-none absolute inset-y-0 left-0 z-20 flex flex-col justify-center items-start m3-hark-clock-pad select-none m3-hark-clock-surface ${
@@ -233,7 +238,7 @@ export function HarkClock({
         type="button"
         tabIndex={effectiveVisible ? 0 : -1}
         onClick={() => setUse24Hour((v) => !v)}
-        title={use24Hour ? '点击切换 12 小时制' : '点击切换 24 小时制'}
+        title={use24Hour ? tr('点击切换 12 小时制') : tr('点击切换 24 小时制')}
         style={{
           transform: `translate3d(0, ${driftY.toFixed(2)}px, 0)`,
         }}

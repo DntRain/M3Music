@@ -260,6 +260,8 @@ export type SearchStreamEvent =
 export interface RecommendationShelf {
   id: string;
   title: string;
+  subtitle?: string;
+  category?: 'authority' | 'platform';
   provider: ProviderId | 'mixed';
   tracks: CanonicalTrack[];
 }
@@ -268,6 +270,74 @@ export interface RecommendationsResponse {
   shelves: RecommendationShelf[];
   providerStatus: Record<string, ProviderSearchStatus>;
   fetchedAt: string;
+}
+
+export interface RadioSeed {
+  title: string;
+  artists: string[];
+  canonicalId?: string;
+  provider?: ProviderId;
+  providerTrackId?: string;
+}
+
+export type RadioMode = 'seed' | 'style' | 'taste';
+
+export interface RadioFeedRequest {
+  source?: ProviderId;
+  mode?: RadioMode;
+  style?: string;
+  channel?: string;
+  seedTrack?: RadioSeed;
+  excludeIds?: string[];
+  cursors?: Record<string, string>;
+  limit?: number;
+}
+
+export interface RadioSourceMeta {
+  id: ProviderId;
+  name: string;
+  shortName: string;
+  mode: 'native' | 'seed' | 'random' | 'cross-source';
+  loggedIn?: boolean;
+}
+
+export interface RadioFeedTrack {
+  track: CanonicalTrack;
+  sourceProvider: ProviderId;
+  reason?: string;
+}
+
+export interface RadioFeedResponse {
+  source: ProviderId;
+  mode: RadioMode;
+  style?: string;
+  channel?: string;
+  seedLabel?: string;
+  tracks: RadioFeedTrack[];
+  cursors: Record<string, string>;
+  providerStatus: Record<string, ProviderSearchStatus>;
+  availableSources: RadioSourceMeta[];
+  fetchedAt: string;
+}
+
+export interface FallbackResolveRequest {
+  title: string;
+  artists: string[];
+  album?: string;
+  durationMs?: number;
+  isrc?: string;
+  canonicalId?: string;
+  versionTag?: TrackVersionTag;
+  excludeProviders?: ProviderId[];
+  preferFullLengthOnly?: boolean;
+}
+
+export interface FallbackResolveResponse {
+  variants: SourceVariant[];
+  bestVariant?: SourceVariant;
+  providerStatus: Record<string, ProviderSearchStatus>;
+  elapsedMs: number;
+  fromCache?: boolean;
 }
 
 export interface CloudPlaylistSummary {
@@ -389,6 +459,15 @@ export interface SystemMediaState {
   message?: string;
 }
 
+export const DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
+export const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+export const OPENAI_BASE_URL = 'https://api.openai.com/v1';
+export const DEFAULT_AI_MODEL = 'deepseek-flash';
+export const AI_MODEL_LABELS = {
+  'deepseek-flash': 'DeepSeek Flash',
+  'deepseek-v4-pro': 'DeepSeek V4 Pro',
+} as const;
+
 export type AiChatBackend = 'gemini-api' | 'openai-compat' | 'agy-cli';
 
 export type GeminiThinkingLevel = 'low' | 'medium' | 'high' | 'xhigh';
@@ -403,10 +482,14 @@ export type AiChatIntent =
   | 'explain_current'
   | 'create_playlist';
 
-export interface AiChatConfigPublic {
+export interface AiGateway {
   backend: AiChatBackend;
   model: string;
   baseUrl: string;
+}
+
+export interface AiChatConfigPublic extends AiGateway {
+  savedGateways?: (AiGateway & { hasApiKey: boolean })[];
   thinkingLevel: GeminiThinkingLevel;
   personaStyle: string;
   hasApiKey: boolean;

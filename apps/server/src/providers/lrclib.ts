@@ -48,7 +48,7 @@ export const lrclibProvider: MusicProvider = {
 
     const url = `https://lrclib.net/api/search?q=${encodeURIComponent(q)}`;
     const res = await fetch(url, {
-      headers: { 'User-Agent': 'M3MusicHub/0.1.0 (https://github.com/local/m3)' },
+      headers: { 'User-Agent': 'AokoMusic/0.2.0 (https://github.com/DntRain/M3Music)' },
       signal: ctx.signal,
     });
     if (!res.ok) return [];

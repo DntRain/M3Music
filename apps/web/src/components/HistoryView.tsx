@@ -1,5 +1,6 @@
+import { tr, trackCount, useLanguage } from '../lib/i18n';
 import { useMemo } from 'react';
-import { History, PanelLeft, PanelRight, RefreshCw, Search } from 'lucide-react';
+import { History, PanelLeft, RefreshCw, Search } from 'lucide-react';
 import type { CanonicalTrack, PlayHistoryEntry, Playlist } from '@m3/shared';
 import { HarkTopModeSwitcher, type TopCapsuleMode } from './SidebarHubView';
 import { TrackTable, type TrackTableRow } from './TrackTable';
@@ -14,8 +15,6 @@ export function HistoryView({
   playlists,
   selectedTrackId,
   savedIds,
-  inspectorOpen,
-  onToggleInspector,
   onRefresh,
   onToggleSave,
   onAddToPlaylist,
@@ -30,47 +29,38 @@ export function HistoryView({
   playlists: Playlist[];
   selectedTrackId?: string;
   savedIds: Set<string>;
-  inspectorOpen: boolean;
-  onToggleInspector: () => void;
   onRefresh: () => void;
   onToggleSave: (track: CanonicalTrack) => void;
   onAddToPlaylist: (playlistId: string, track: CanonicalTrack) => void;
   onInspectTrack: (track: CanonicalTrack) => void;
 }) {
+  const language = useLanguage();
   const rows: TrackTableRow[] = useMemo(
     () =>
       items.map((entry) => ({
         key: String(entry.id),
         track: entry.track,
         preferredProvider: entry.provider,
-        metaText: new Date(entry.playedAt).toLocaleTimeString([], {
+        metaText: new Date(entry.playedAt).toLocaleTimeString(language, {
           hour: '2-digit',
           minute: '2-digit',
         }),
       })),
-    [items],
+    [items, language],
   );
 
   return (
     <div className="flex flex-col flex-1 min-h-0 bg-transparent">
       {/* Borderless T3 Topbar */}
       <header
-        style={
-          !inspectorOpen
-            ? {
-                paddingRight:
-                  'max(1.5rem, var(--workspace-native-controls-inset))',
-              }
-            : undefined
-        }
-        className="relative h-[var(--workspace-topbar-height)] pl-5 pr-6 lg:pr-8 flex items-center justify-between gap-3 shrink-0 drag-region"
+        className="relative m3-workspace-header m3-header-after-sidebar flex items-center justify-between gap-3 shrink-0 drag-region"
       >
-        <div className="flex items-center gap-2.5 min-w-0 text-[15px]">
+        <div className="flex items-center min-w-0">
           {!sidebarOpen && !compactMode && (
             <button
               type="button"
               onClick={onToggleSidebar}
-              title="展开侧栏 (⌘B)"
+              title={tr('展开侧栏 (⌘B)')}
               className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center cursor-pointer no-drag"
             >
               <PanelLeft size={16} strokeWidth={1.85} />
@@ -80,14 +70,11 @@ export function HistoryView({
             <button
               type="button"
               onClick={onOpenPalette}
-              title="全局搜索与命令 (⌘K)"
+              title={tr('全局搜索与命令 (⌘K)')}
               className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center cursor-pointer no-drag"
             >
               <Search size={16} strokeWidth={1.85} />
             </button>
-          )}
-          {!compactMode && (
-            <span className="font-medium text-[var(--foreground)]">最近播放</span>
           )}
         </div>
 
@@ -103,26 +90,11 @@ export function HistoryView({
           <button
             type="button"
             onClick={onRefresh}
-            title="刷新"
+            title={tr('刷新')}
             className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center cursor-pointer no-drag"
           >
             <RefreshCw size={15} />
           </button>
-
-          {!compactMode && (
-            <button
-              type="button"
-              onClick={onToggleInspector}
-              title={inspectorOpen ? '收起详情' : '展开详情'}
-              className={`h-11 w-11 rounded-full flex items-center justify-center cursor-pointer no-drag ${
-                inspectorOpen
-                  ? 'm3-hark-orb-btn m3-hark-orb-btn-active'
-                  : 'm3-hark-orb-btn'
-              }`}
-            >
-              <PanelRight size={15.5} strokeWidth={1.85} />
-            </button>
-          )}
         </div>
       </header>
 
@@ -131,17 +103,17 @@ export function HistoryView({
           {rows.length > 0 && (
             <div className="pb-3 mb-3 flex items-center justify-between border-b border-[var(--border)]">
               <h1 className="text-[22px] font-semibold tracking-tight text-[var(--foreground)]">
-                最近播放
+                {tr('最近播放')}
               </h1>
               <span className="text-[11.5px] font-mono tabular-nums text-[var(--muted-foreground)]">
-                {rows.length} 首
+                {trackCount(rows.length)}
               </span>
             </div>
           )}
           {rows.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-xs text-[var(--muted-foreground)] gap-2 py-20">
               <History size={18} className="opacity-45" />
-              <span>暂无记录</span>
+              <span>{tr('暂无记录')}</span>
             </div>
           ) : (
             <div className="m3-hark-panel rounded-[24px] p-2">

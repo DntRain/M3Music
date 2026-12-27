@@ -15,6 +15,11 @@ contextBridge.exposeInMainWorld('m3Desktop', {
   glassCapable: false,
   customWindowControls: process.platform === 'linux',
   pickLocalFolders: () => ipcRenderer.invoke('m3:pick-local-folders'),
+  setLanguage: (language) => {
+    if (language === 'zh-CN' || language === 'en-US') {
+      ipcRenderer.send('m3:set-language', language);
+    }
+  },
   setTheme: (theme) => {
     if (theme === 'dark' || theme === 'light') {
       ipcRenderer.send('m3:set-theme', theme);

@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import type {
   AiChatConfigPublic,
   AiChatConfigUpdate,
@@ -7,12 +8,17 @@ import type {
   CanonicalTrack,
   CloudPlaylistsResponse,
   CloudPlaylistTracksResponse,
+  FallbackResolveRequest,
+  FallbackResolveResponse,
   LocalTrackRecord,
   PlayHistoryEntry,
   Playlist,
   PlaylistItem,
   ProviderId,
   ProviderPublicState,
+  RadioFeedRequest,
+  RadioFeedResponse,
+  RadioSourceMeta,
   RecommendationsResponse,
   ResolveLinkResponse,
   SearchEntityResponse,
@@ -83,6 +89,7 @@ declare global {
       platform?: string;
       glassCapable?: boolean;
       customWindowControls?: boolean;
+      setLanguage?: (language: 'zh-CN' | 'en-US') => void;
       setTheme?: (theme: 'dark' | 'light') => void;
       getDesktopPrefs?: () => Promise<DesktopPrefs>;
       updateDesktopPrefs?: (
@@ -229,19 +236,18 @@ export function formatDuration(ms?: number): string {
 
 export function playbackBadgeLabel(variant: SourceVariant): string {
   switch (variant.playbackKind) {
-    case 'local':
-      return variant.qualityLabel || 'Local';
-    case 'direct':
-      return variant.qualityLabel || 'Direct';
-    case 'musickit':
-      return variant.qualityLabel || 'Apple Music';
-    case 'youtube':
-      return 'Full';
-    case 'preview':
-      return variant.qualityLabel || '30s';
     case 'external':
-    default:
-      return variant.qualityLabel || 'Web';
+      return tr('外部打开');
+    case 'preview':
+      return tr('试听');
+    case 'local':
+      return variant.qualityLabel || tr('本地');
+    case 'musickit':
+      return tr('需授权');
+    case 'youtube':
+      return tr('视频');
+    case 'direct':
+      return variant.qualityLabel || tr('音频');
   }
 }
 
@@ -256,7 +262,7 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
     throw new Error(
-      (errBody as { error?: string }).error || `Request failed (${res.status})`,
+      errBody.error || errBody.message || `Request failed (${res.status})`,
     );
   }
   return res.json() as Promise<T>;
@@ -395,7 +401,7 @@ export const api = {
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
       throw new Error(
-        (errBody as { error?: string }).error || `Request failed (${res.status})`,
+        errBody.error || errBody.message || `Request failed (${res.status})`,
       );
     }
     if (!res.body) return null;
@@ -696,4 +702,39 @@ export const api = {
     apiFetch<import('./sky').SkyWeatherSnapshot>(
       `/api/sky/weather${refresh ? '?refresh=1' : ''}`,
     ),
+
+  getRadioSources: () =>
+    apiFetch<{ sources: RadioSourceMeta[] }>('/api/radio/sources'),
+
+  getRadioFeed: (payload: RadioFeedRequest = {}, signal?: AbortSignal) =>
+    apiFetch<RadioFeedResponse>('/api/radio/feed', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    }),
+
+  dislikeRadioTrack: (track: {
+    canonicalId: string;
+    title?: string;
+    artists?: string[];
+  }) =>
+    apiFetch<{ ok: boolean }>('/api/radio/dislike', {
+      method: 'POST',
+      body: JSON.stringify(track),
+    }),
+
+  clearRadioDislikes: () =>
+    apiFetch<{ ok: boolean }>('/api/radio/dislikes', {
+      method: 'DELETE',
+    }),
+
+  resolveFallbackSources: (
+    payload: FallbackResolveRequest,
+    signal?: AbortSignal,
+  ) =>
+    apiFetch<FallbackResolveResponse>('/api/tracks/resolve-fallback', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    }),
 };

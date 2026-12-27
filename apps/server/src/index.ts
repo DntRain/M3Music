@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
-import { cors } from 'hono/cors';
 import { ProviderRegistry } from './providers/registry.js';
 import { createApiRouter } from './routes/api.js';
 import { M3Database } from './storage/db.js';
@@ -17,7 +16,15 @@ export function createApp(dbPath?: string) {
   const registry = new ProviderRegistry(db);
 
   const app = new Hono();
-  app.use('/api/*', cors());
+  const publicOrigin = process.env.AOKO_PUBLIC_ORIGIN;
+  // Browsers use the same origin (including the Vite proxy). Native clients omit Origin.
+  app.use('/api/*', async (c, next) => {
+    const origin = c.req.header('origin');
+    if (origin && origin !== new URL(c.req.url).origin && origin !== publicOrigin) {
+      return c.json({ error: 'Cross-origin API requests are disabled' }, 403);
+    }
+    await next();
+  });
 
   const api = createApiRouter(db, registry);
   app.route('/api', api);
@@ -37,7 +44,7 @@ export function createApp(dbPath?: string) {
   } else {
     app.get('/', (c) =>
       c.json({
-        name: 'M3 Server',
+        name: 'Aoko Music Server',
         message: 'Frontend build not found. Run `npm run build` or `npm run dev`.',
       }),
     );
@@ -53,7 +60,7 @@ const isEntrypoint =
 if (isEntrypoint) {
   const port = Number.parseInt(process.env.PORT ?? '3333', 10);
   const { app } = createApp();
-  serve({ fetch: app.fetch, port }, (info) => {
-    console.log(`[m3-server] listening on http://localhost:${info.port}`);
+  serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }, (info) => {
+    console.log(`[Aoko Music] listening on http://127.0.0.1:${info.port}`);
   });
 }

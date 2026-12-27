@@ -5,6 +5,8 @@ import {
   buildGeminiRequestBody,
   extractGeminiCandidateText,
   getPublicAiChatConfig,
+  getStoredAiChatConfig,
+  testAiChatConnection,
   parseStructuredAiPlan,
   runAiMusicChat,
   saveAiChatConfig,
@@ -77,8 +79,8 @@ test('M3Database app_settings + saveAiChatConfig redacts API keys and preserves 
 
   const initial = getPublicAiChatConfig(db);
   assert.equal(initial.backend, 'openai-compat');
-  assert.equal(initial.model, 'fast');
-  assert.equal(initial.baseUrl, 'http://127.0.0.1:3426/v1');
+  assert.equal(initial.model, 'deepseek-flash');
+  assert.equal(initial.baseUrl, 'https://api.deepseek.com');
 
   const saved = saveAiChatConfig(db, {
     backend: 'gemini-api',
@@ -274,7 +276,7 @@ test('runAiMusicChat resolves recommend panels with autoExecute:false and play_n
   db.close();
 });
 
-test('PUT /api/ai/config locks backend/model to fast and runAiMusicChat works with openai-compat gateway', async () => {
+test('PUT /api/ai/config preserves custom model IDs and routes chat to the selected endpoint', async () => {
   const db = new M3Database(':memory:');
   const registry = new ProviderRegistry(db);
   const api = createApiRouter(db, registry);
@@ -283,10 +285,10 @@ test('PUT /api/ai/config locks backend/model to fast and runAiMusicChat works wi
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      backend: 'gemini-api',
-      model: 'smart',
-      baseUrl: 'http://127.0.0.1:3426/v1',
-      apiKey: 'qk_mock_test_key',
+      backend: 'openai-compat',
+      model: 'vendor/music-chat',
+      baseUrl: 'https://custom.example/v1',
+      apiKey: 'mock-custom-key',
     }),
   });
   assert.equal(putRes.status, 200);
@@ -298,8 +300,8 @@ test('PUT /api/ai/config locks backend/model to fast and runAiMusicChat works wi
     configured: boolean;
   };
   assert.equal(saved.backend, 'openai-compat');
-  assert.equal(saved.model, 'fast');
-  assert.equal(saved.baseUrl, 'http://127.0.0.1:3426/v1');
+  assert.equal(saved.model, 'vendor/music-chat');
+  assert.equal(saved.baseUrl, 'https://custom.example/v1');
   assert.equal(saved.hasApiKey, true);
   assert.equal(saved.configured, true);
 
@@ -345,11 +347,11 @@ test('PUT /api/ai/config locks backend/model to fast and runAiMusicChat works wi
     },
   );
 
-  assert.equal(seenUrl, 'http://127.0.0.1:3426/v1/chat/completions');
-  assert.equal(seenAuth, 'Bearer qk_mock_test_key');
-  assert.equal(seenModel, 'fast');
+  assert.equal(seenUrl, 'https://custom.example/v1/chat/completions');
+  assert.equal(seenAuth, 'Bearer mock-custom-key');
+  assert.equal(seenModel, 'vendor/music-chat');
   assert.equal(chatRes.backend, 'openai-compat');
-  assert.equal(chatRes.model, 'fast');
+  assert.equal(chatRes.model, 'vendor/music-chat');
   assert.equal(chatRes.tracks.length, 1);
 
   db.close();
@@ -388,9 +390,9 @@ test('parseStructuredAiPlan extracts track queries and infers intent from non-JS
   assert.deepEqual(playPlan.queries, ['周杰伦 晴天']);
 });
 
-test('runAiMusicChat resolves tracks from awsquick-2api prose recommendations', async () => {
+test('runAiMusicChat resolves tracks from unstructured responses', async () => {
   const db = new M3Database(':memory:');
-  saveAiChatConfig(db, { apiKey: 'qk_mock_prose_key' });
+  saveAiChatConfig(db, { apiKey: 'mock-prose-key', model: 'music-chat', baseUrl: 'https://custom.example/v1' });
 
   const stub = makeSearchStubProvider();
   const fakeRegistry = {
@@ -422,7 +424,7 @@ test('runAiMusicChat resolves tracks from awsquick-2api prose recommendations', 
 
   assert.equal(res.intent, 'recommend');
   assert.equal(res.backend, 'openai-compat');
-  assert.equal(res.model, 'fast');
+  assert.equal(res.model, 'music-chat');
   assert.equal(res.tracks.length, 2);
   assert.equal(res.tracks[0]?.title, '赵雷');
   assert.equal(res.tracks[0]?.artists[0], '南方姑娘');
@@ -431,4 +433,124 @@ test('runAiMusicChat resolves tracks from awsquick-2api prose recommendations', 
   assert.equal(res.action?.type, 'suggest_playlist');
 
   db.close();
+});
+
+
+test('Provider switches retain separate keys by protocol and endpoint', async (t) => {
+  const db = new M3Database(':memory:');
+  t.after(() => db.close());
+  const api = createApiRouter(db, new ProviderRegistry(db));
+  const save = async (body: Record<string, unknown>) => {
+    const response = await api.request('/ai/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    assert.doesNotMatch(text, /mock-key|inactiveGateway/);
+    return JSON.parse(text);
+  };
+
+  const deepSeek = { model: 'deepseek-flash', baseUrl: 'https://api.deepseek.com' };
+  const other = { model: 'deepseek-flash', baseUrl: 'https://proxy.example/v1' };
+  const flash = await save({ ...deepSeek, apiKey: 'mock-key-deepseek' });
+  assert.equal(flash.apiKeyMasked, '••••••••');
+  await save({ model: 'deepseek-v4-pro', apiKey: '••••••••' });
+  assert.equal(getStoredAiChatConfig(db).apiKey, 'mock-key-deepseek');
+  assert.equal((await save({ personaStyle: '简短' })).model, 'deepseek-v4-pro');
+  const blank = await save(other);
+  assert.equal(blank.baseUrl, other.baseUrl);
+  assert.equal(blank.hasApiKey, false);
+  assert.equal(blank.savedGateways[0].model, 'deepseek-v4-pro');
+  await save({ apiKey: 'mock-key-proxy' });
+  const gemini = await save({ backend: 'gemini-api', model: 'gemini-test', apiKey: 'mock-key-google' });
+  assert.equal(gemini.backend, 'gemini-api');
+  assert.equal(gemini.baseUrl, 'https://generativelanguage.googleapis.com/v1beta');
+  await save({ ...deepSeek, backend: 'openai-compat' });
+  assert.equal(getStoredAiChatConfig(db).apiKey, 'mock-key-deepseek');
+  await save({ clearApiKey: true });
+  await save(other);
+  assert.equal(getStoredAiChatConfig(db).apiKey, 'mock-key-proxy');
+  await save(deepSeek);
+  assert.notEqual(getStoredAiChatConfig(db).source, 'db');
+});
+
+test('Legacy gateway credentials are never transferred to the default provider', (t) => {
+  const db = new M3Database(':memory:');
+  t.after(() => db.close());
+  db.setAppSetting('ai_chat_config', {
+    model: 'fast', baseUrl: 'http://127.0.0.1:3426/v1', apiKey: 'legacy-key', personaStyle: '简短',
+  });
+  const cfg = getStoredAiChatConfig(db);
+  assert.equal(cfg.model, 'deepseek-flash');
+  assert.equal(cfg.personaStyle, '简短');
+  assert.notEqual(cfg.apiKey, 'legacy-key');
+});
+
+test('Configuration rejects unsafe endpoints and CLI selection through HTTP', async (t) => {
+  const db = new M3Database(':memory:');
+  t.after(() => db.close());
+  const api = createApiRouter(db, new ProviderRegistry(db));
+  for (const patch of [
+    { baseUrl: '/' }, { backend: 'agy-cli' }, { model: '   ' }, { baseUrl: 'http://not-local.example' },
+    { baseUrl: 'https://user:secret@api.example/v1' }, { baseUrl: 'https://api.example/v1?key=test' },
+  ]) {
+    const res = await api.request('/ai/config', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+    });
+    assert.equal(res.status, 400);
+  }
+});
+
+test('OpenAI and Gemini use the selected model and only their own credentials', async (t) => {
+  const db = new M3Database(':memory:');
+  t.after(() => db.close());
+  saveAiChatConfig(db, {
+    baseUrl: 'https://api.openai.com/v1', model: 'openai-test', apiKey: 'mock-openai',
+  });
+  const openai = await testAiChatConnection(db, {
+    fetchImpl: async (url, init) => {
+      assert.equal(String(url), 'https://api.openai.com/v1/chat/completions');
+      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer mock-openai');
+      const payload = JSON.parse(String(init?.body));
+      assert.equal(payload.model, 'openai-test');
+      assert.equal(payload.max_completion_tokens, 64);
+      assert.equal(payload.thinking, undefined);
+      return Response.json({ choices: [{ message: { content: 'OK' } }] });
+    },
+  });
+  assert.equal(openai.ok, true, openai.message);
+  saveAiChatConfig(db, { backend: 'gemini-api', model: 'gemini-test', apiKey: 'mock-google' });
+  const gemini = await testAiChatConnection(db, {
+    fetchImpl: async (url, init) => {
+      assert.equal(String(url), 'https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent');
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get('x-goog-api-key'), 'mock-google');
+      assert.equal(headers.has('Authorization'), false);
+      return Response.json({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] });
+    },
+  });
+  assert.equal(gemini.ok, true, gemini.message);
+});
+
+test('DeepSeek requests JSON for music chat and plain text for the connection check', async (t) => {
+  const db = new M3Database(':memory:');
+  t.after(() => db.close());
+  saveAiChatConfig(db, { model: 'deepseek-flash', apiKey: 'mock-key' });
+  const fetchImpl: typeof fetch = async (url, init) => {
+    assert.equal(String(url), 'https://api.deepseek.com/chat/completions');
+    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer mock-key');
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.model, 'deepseek-flash');
+    assert.deepEqual(body.thinking, { type: 'disabled' });
+    const test = body.max_tokens === 64;
+    assert.deepEqual(body.response_format, test ? undefined : { type: 'json_object' });
+    const content = test ? 'OK' : JSON.stringify({ intent: 'chat', reply: '你好', queries: [] });
+    return Response.json({ choices: [{ message: { content } }] });
+  };
+  assert.equal((await testAiChatConnection(db, { fetchImpl })).ok, true);
+  const chat = await runAiMusicChat(new ProviderRegistry(db), db, { message: '你好' }, { fetchImpl });
+  assert.equal(chat.reply, '你好');
+  assert.equal(chat.intent, 'chat');
 });

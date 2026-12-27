@@ -1,99 +1,92 @@
-# M3 Music (`m3`) — 跨越十二音源的天际音乐中枢
+# Aoko Music
 
-> **Every music source, one living sky.**
->
-> - **产品发布页**：https://ikkox.com/m3/
-> - **在线 Web 体验**：https://m3.ikkox.com/
+**All your music, under one sky.**
 
-**M3 Music** 是一款开源跨平台音乐中枢：**把每个音源当作可自由切换的模型**，在单源精准直检与多源 SSE 并发聚合去重之间自由切换，融合实时 WebGL 气象天际线、双卡座 Web Audio 等功率叠化引擎、三层同步歌词与 AI 音乐伙伴，同时提供 **Web / Electron 桌面端 / Rust 原生终端 TUI** 三种形态。
+Aoko Music brings local libraries, self-hosted collections and online catalogs together in a Web app, an Electron desktop app and a Rust terminal client.
 
----
+[Product page](https://ikkox.com/m3/) · [Web demo](https://m3.ikkox.com/) · [Release notes](CHANGELOG.md)
 
-## 核心特性
+## What's new in v0.2.0
 
-- **音源即模型 (`SourceModelPicker`)**
-  - 按地区与形态分类（`All` / `CN` / `GL` / `LO`），自由切换 **单源直检** 与 **多源 SSE 并发去重**，支持开关全网歌词与曲目档案补全。
-- **12 大音源与资料插件**
-  - **国内平台**：QQ音乐、网易云音乐（原词 + 译文 + 罗马音三层歌词 + 热评）、Bilibili
-  - **海外平台**：YouTube Music（完整音轨播放 + 歌词）、Apple Music（600px 高清封面 + AAC 试听）、Deezer（ISRC / BPM / ReplayGain）、Spotify（可配置）
-  - **本地与自托管**：本地音频（FLAC / MP3 / M4A / WAV / OPUS + `.lrc` + HTTP Range 206 直出）、Navidrome / OpenSubsonic
-  - **歌词与档案增强**：LRCLIB、MusicBrainz（ISRC / 制作人员表 / 1 req/s 限流保护）、Last.fm
-- **Hark Atmospheric Sky UI (`HarkSkyCanvas`)**
-  - 自定义 WebGL GLSL 大气散射片元着色器，联动 Open-Meteo 实时云量、风速与日出日落，纯中性磨砂玻璃质感，自动随昼夜切换明暗主题。
-- **双卡座音频引擎 (`DualDeckAudioEngine`)**
-  - 支持同源曲目 Deck A / Deck B 重叠等功率交叉淡化（Equal-Power Crossfade）、实时响度归一化（Compressor + Safety Limiter）、防爆音微斜坡启停与跨域预览流自动直通。
-- **AI 音乐伙伴 (`AI Chat`)**
-  - 支持 Gemini / OpenAI 兼容接口与思考深度控制，自动结合当前播放曲目上下文执行结构化动作（播歌、插队、推荐、解析、创建歌单）。
-- **三种原生客户端形态**
-  - **Web 工作台**（React 19 + Vite 6 + Tailwind CSS v4）
-  - **Electron 桌面端**（无边框天际窗口、托盘常驻、Linux MPRIS D-Bus 媒体键桥接、`⌘K` 命令面板）
-  - **Rust 原生终端 TUI**（`apps/tui`，基于 `ratatui` + `mpv` IPC，直接复用 `~/.config/rmpc/theme.ron` 配色与 `rmpc` 操作习惯，内置半块真彩专辑封面渲染）
+- **Aoko Radio** starts from a track, a style, or your saved tracks and listening history. Choose the recommendation source in Settings. On the radio screen, use J and K to browse, F to save, and X to skip and dislike.
+- **Playback recovery** checks title, artist, version and duration before selecting another source. The player distinguishes previews and external links. Automatic switching can be disabled in Settings.
+- **Upgrading from M3 Music** keeps the SQLite database, browser storage keys, desktop profile, media integration and existing commands. Keep the same project data directory and browser origin to reuse your library and settings.
 
----
+## Quick start
 
-## 仓库结构
+Install Node.js 22.13 or newer and npm. The server uses Node's built-in SQLite support.
 
-```text
-.
-├── packages/shared   # 跨端共享领域类型、LRC 解析与标准化工具
-├── apps/server       # Hono 服务端、12 音源聚合引擎、AI Chat、SQLite 存储
-├── apps/web          # Hark 天际前端工作台与双卡座 Web Audio 引擎
-├── apps/desktop      # Electron 桌面壳、托盘与 Linux MPRIS 桥接
-├── apps/tui          # Rust ratatui 终端客户端 (m3-tui)
-├── apps/landing      # M3 Music 产品发布页静态站点
-└── scripts           # Linux 桌面集成与启动脚本
-```
-
----
-
-## 快速开始
-
-需要 **Node.js >= 22.5.0**（使用内置 `node:sqlite`，零外部数据库依赖）。
-
-```bash
+```sh
 git clone https://github.com/DntRain/M3Music.git
 cd M3Music
-npm install
+npm ci
 ```
 
-### 1. 启动桌面应用（推荐）
+### Chat companion
 
-```bash
+On the chat home screen, the black cat walks along the track card and sits down during playback. Tap for a high five, double-tap for both paws, or stroke its head back and forth or hold to see a happy spin. The reactions are silent. With reduced motion enabled, a tap shows a still smile and hearts.
+
+The cat design and animation engine are by [@bitan_builds](https://x.com/bitan_builds). See the [Cat Cursor credits](apps/web/src/vendor/cat-cursor/README.md) for attribution and reuse information.
+
+### Desktop
+
+```sh
 npm run desktop
 ```
 
-Linux 用户可一键注册桌面入口、图标与 `m3` 启动命令：
+The first launch installs the pinned Electron runtime. Run `npm run setup:desktop` to install it ahead of time. Linux users can register the application menu entry and both the `aoko` and `m3` commands after installing the root dependencies.
 
-```bash
+```sh
 ./scripts/install-linux-desktop.sh
 ```
 
-### 2. 启动终端 TUI（Rust / `rmpc` 风格）
+Linux media integration uses Python 3 with PyGObject and D-Bus. The system player controls use `playerctl`.
 
-需安装 Rust 工具链与 `mpv`：
+### Web
 
-```bash
-npm run build:tui
-./apps/tui/target/release/m3-tui
-# 或直接运行:
-npm run tui
+```sh
+npm run dev
 ```
 
-常用快捷键：`1`–`7` / `Tab` 切页、`/` 搜歌、`m` 选择音源模型、`:` 命令模式、`p` 暂停、`<` / `>` 切歌、`~` 查看完整快捷键。
+Open the Vite URL. For a single local service, run `npm run build` followed by `npm start` and open <http://localhost:3333>. Set `PORT` to change the port.
 
-### 3. Web 开发与单端口生产服务
+The server listens on IPv4 loopback. Browser API calls are same-origin by default. For a trusted HTTPS reverse proxy, set `AOKO_PUBLIC_ORIGIN` to its exact browser origin without a trailing slash. Protect the service with authentication before exposing it to a network. All clients of one server share its settings, library, history and connected accounts.
 
-```bash
-npm run dev     # 开发热更新 (Server + Vite)
-npm run build   # 构建 shared / server / web
-npm run start   # 单端口生产服务 http://localhost:3333
-```
+Keep `data/m3.db` private. It may contain provider credentials and API keys. Use `M3_DB_PATH` to select another database. Stop the server before copying the database for a backup.
 
----
+### Terminal
 
-## 测试与校验
+Install a Rust toolchain supporting Edition 2024 and `mpv`, then run `npm run tui`. To build separately, run `npm run build:tui` and start `./apps/tui/target/release/m3-tui`. Set `M3_SERVER_URL` to reuse a running server.
 
-```bash
+Use 1–7 or Tab to navigate, / to search, m to choose sources, p to pause, and ~ for help.
+
+## Sources and features
+
+| Integration | Role |
+| --- | --- |
+| Local folders, Navidrome and OpenSubsonic | Your own audio library, including local LRC lyrics |
+| QQ Music, Bilibili, YouTube Music and Apple Music | Search and account-dependent playback |
+| NetEase Cloud Music | Search, lyrics, comments, radio and external links |
+| Deezer and Spotify | Catalog search, metadata, previews or external links |
+| LRCLIB, MusicBrainz and Last.fm | Lyrics and additional metadata |
+
+Availability depends on provider settings, region and account permissions. Search merges matching tracks while keeping live recordings and covers separate. The Web and desktop clients also include a dynamic sky, synchronized lyrics, crossfade and a command palette.
+
+AI chat is optional. In Settings → AI, choose DeepSeek, OpenAI, Google Gemini, or a custom OpenAI-compatible Chat Completions endpoint. Select a DeepSeek model or enter the model ID from your provider. Custom endpoints require an HTTPS base URL such as `https://api.example.com/v1`. HTTP is allowed for local servers on loopback addresses.
+
+Enter an API key and choose Save or Save and Test. Aoko stores keys separately by API protocol and endpoint. The built-in endpoints can also read `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY` from the server environment.
+
+Chat requests can include recent listening history, playlist names, chat history, and current track context. Search and radio work independently.
+
+## Development
+
+The npm workspaces contain the shared types and normalization code, Hono server and React client. The desktop package has a separate lockfile. The landing page is static and lives in `apps/landing`.
+
+```sh
 npm run typecheck
 npm test
+npm run build
+cargo test --locked --manifest-path apps/tui/Cargo.toml
 ```
+
+The npm tests cover the server, the browser audio engine with simulated media elements, queue behavior and desktop helpers.

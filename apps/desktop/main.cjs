@@ -93,6 +93,8 @@ let trayPlayingIcon = null;
 let isQuitting = false;
 let prefsPath = '';
 let desktopPrefs = { ...DEFAULT_DESKTOP_PREFS };
+let language = 'zh-CN';
+const uiText = (zh, en) => language === 'en-US' ? en : zh;
 let playbackState = {
   trackId: '',
   title: '',
@@ -293,7 +295,7 @@ function scheduleSaveWindowBounds() {
 
 function updateTray() {
   if (!tray || tray.isDestroyed()) return;
-  const { tooltip, statusLabel } = formatTrayNowPlaying(playbackState);
+  const { tooltip, statusLabel } = formatTrayNowPlaying(playbackState, language);
   const icon =
     playbackState.isPlaying && trayPlayingIcon ? trayPlayingIcon : trayIdleIcon;
   if (icon && !icon.isEmpty()) {
@@ -309,20 +311,20 @@ function updateTray() {
     { label: statusLabel, enabled: false },
     { type: 'separator' },
     {
-      label: playbackState.isPlaying ? '暂停播放' : '继续播放',
+      label: playbackState.isPlaying ? uiText('暂停播放', 'Pause') : uiText('继续播放', 'Resume'),
       click: () => sendToRenderer('m3:player-command', 'toggle-play'),
     },
     {
-      label: '上一首',
+      label: uiText('上一首', 'Previous track'),
       click: () => sendToRenderer('m3:player-command', 'prev'),
     },
     {
-      label: '下一首',
+      label: uiText('下一首', 'Next track'),
       click: () => sendToRenderer('m3:player-command', 'next'),
     },
     { type: 'separator' },
     {
-      label: visible ? '隐藏到托盘' : '显示窗口',
+      label: visible ? uiText('隐藏到托盘', 'Hide in tray') : uiText('显示窗口', 'Show window'),
       click: () => {
         if (visible && mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.hide();
@@ -333,14 +335,14 @@ function updateTray() {
       },
     },
     {
-      label: '命令面板 (⌘K)',
+      label: uiText('命令面板 (⌘K)', 'Command palette (⌘K)'),
       click: () => {
         showAndFocusMainWindow();
         sendToRenderer('m3:player-command', 'open-palette');
       },
     },
     {
-      label: '关闭时最小化到托盘',
+      label: uiText('关闭时最小化到托盘', 'Minimize to tray on close'),
       type: 'checkbox',
       checked: desktopPrefs.closeToTray,
       click: (menuItem) => {
@@ -354,7 +356,7 @@ function updateTray() {
     },
     { type: 'separator' },
     {
-      label: '退出 M3',
+      label: uiText('退出 Aoko Music', 'Quit Aoko Music'),
       click: () => {
         isQuitting = true;
         app.quit();
@@ -452,7 +454,7 @@ async function waitForHealth(port, timeoutMs = 12000) {
     }
     await new Promise((r) => setTimeout(r, 200));
   }
-  throw new Error('M3 server failed to start in time');
+  throw new Error('Aoko Music server failed to start in time');
 }
 
 function cookiesToHeader(cookies) {
@@ -471,25 +473,25 @@ const LOGIN_SPECS = {
   qqmusic: {
     url: 'https://y.qq.com/',
     partition: 'persist:m3-qqmusic',
-    title: '登录 QQ音乐',
+    get title() { return uiText('登录 QQ音乐', 'Sign in to QQ Music'); },
     appHostSuffix: 'y.qq.com',
   },
   bilibili: {
     url: 'https://passport.bilibili.com/login',
     partition: 'persist:m3-bilibili',
-    title: '登录 Bilibili',
+    get title() { return uiText('登录 Bilibili', 'Sign in to Bilibili'); },
     appHostSuffix: 'bilibili.com',
   },
   ytmusic: {
     url: 'https://music.youtube.com/',
     partition: null,
-    title: '登录 YouTube Music',
+    get title() { return uiText('登录 YouTube Music', 'Sign in to YouTube Music'); },
     appHostSuffix: 'music.youtube.com',
   },
   apple: {
     url: 'https://music.apple.com/',
     partition: 'persist:m3-apple',
-    title: '登录 Apple Music',
+    get title() { return uiText('登录 Apple Music', 'Sign in to Apple Music'); },
     appHostSuffix: 'music.apple.com',
   },
 };
@@ -582,7 +584,7 @@ async function openProviderLoginWindow(provider) {
   if (provider === 'ytmusic') {
     return {
       ok: false,
-      error: 'Google 禁止嵌入式窗口登录，请使用默认浏览器 OAuth 登录',
+      error: uiText('Google 禁止嵌入式窗口登录，请使用默认浏览器 OAuth 登录', 'Use your default browser to sign in with Google OAuth.'),
     };
   }
   const spec = LOGIN_SPECS[provider];
@@ -840,7 +842,7 @@ async function createWindow() {
     minHeight: 520,
     show: false,
     autoHideMenuBar: true,
-    title: 'M3',
+    title: 'Aoko Music',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     ...(isLinux
       ? {
@@ -923,8 +925,16 @@ async function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // Keep the legacy userData directory and login partitions across the rename.
   prefsPath = path.join(app.getPath('userData'), 'desktop-prefs.json');
+  app.setName('Aoko Music');
   desktopPrefs = loadDesktopPrefs(prefsPath);
+
+  ipcMain.on('m3:set-language', (_event, next) => {
+    if (next !== 'zh-CN' && next !== 'en-US') return;
+    language = next;
+    updateTray();
+  });
 
   ipcMain.on('m3:set-theme', (_ev, theme) => {
     const isDark = theme !== 'light';
@@ -951,7 +961,7 @@ app.whenReady().then(() => {
     const win =
       mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
     const res = await dialog.showOpenDialog(win, {
-      title: '选择本地音乐目录',
+      title: uiText('选择本地音乐目录', 'Select a music folder'),
       properties: ['openDirectory', 'multiSelections'],
     });
     if (res.canceled) {
@@ -1060,7 +1070,7 @@ app.whenReady().then(() => {
   ipcMain.handle('m3:open-external-login', async (_ev, provider) => {
     const spec = LOGIN_SPECS[String(provider)];
     if (!spec) {
-      return { ok: false, error: '不支持该音源外链登录' };
+      return { ok: false, error: uiText('不支持该音源外链登录', 'This source does not support external sign-in.') };
     }
     await shell.openExternal(spec.url);
     return { ok: true, url: spec.url };
@@ -1073,12 +1083,12 @@ app.whenReady().then(() => {
         parsed.protocol !== 'https:' ||
         !ALLOWED_EXTERNAL_HOSTS.has(parsed.hostname.toLowerCase())
       ) {
-        return { ok: false, error: '不允许的外链地址' };
+        return { ok: false, error: uiText('不允许的外链地址', 'This external address is not allowed.') };
       }
       await shell.openExternal(parsed.toString());
       return { ok: true };
     } catch {
-      return { ok: false, error: '无效的 URL' };
+      return { ok: false, error: uiText('无效的 URL', 'Invalid URL') };
     }
   });
 

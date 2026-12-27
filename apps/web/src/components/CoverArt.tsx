@@ -45,6 +45,7 @@ export function CoverArt({
       src={proxied}
       alt={alt}
       loading="lazy"
+      decoding="async"
       onError={() => setFailed(true)}
       className={`${className} shrink-0 object-cover ${frameClass}`}
     />

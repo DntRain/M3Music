@@ -7,6 +7,8 @@ import {
 } from '@m3/shared';
 import type {
   MusicProvider,
+  ProviderRadioFeedResult,
+  ProviderRadioOptions,
   ProviderRuntimeContext,
   ProviderSearchOptions,
   ProviderSearchPageResult,
@@ -162,6 +164,117 @@ export const subsonicProvider: MusicProvider = {
     return {
       items,
       hasMore: songs.length >= limit,
+    };
+  },
+
+  async getRadioFeed(
+    ctx: ProviderRuntimeContext,
+    opts: ProviderRadioOptions,
+  ): Promise<ProviderRadioFeedResult> {
+    const cfg = parseSubsonicConfig(ctx.config);
+    if (!cfg) return { items: [] };
+
+    const limit = Math.min(Math.max(opts.limit, 1), 30);
+    const mapSubsonicSong = (s: SubsonicSong): SourceVariant => ({
+      provider: 'subsonic',
+      providerTrackId: s.id!,
+      title: s.title!,
+      artists: s.artist ? [s.artist] : ['Subsonic'],
+      album: s.album || undefined,
+      coverUrl: s.coverArt
+        ? `/api/subsonic/cover/${encodeURIComponent(s.coverArt)}`
+        : undefined,
+      durationMs:
+        typeof s.duration === 'number' ? s.duration * 1000 : undefined,
+      playbackKind: 'direct',
+      streamUrl: `/api/subsonic/stream/${encodeURIComponent(s.id!)}`,
+      qualityLabel:
+        [s.suffix?.toUpperCase(), s.bitRate ? `${s.bitRate}kbps` : undefined]
+          .filter(Boolean)
+          .join(' ') || 'Subsonic 直连',
+    });
+
+    // 1) Style-based Subsonic genre / search
+    if (opts.style?.trim()) {
+      try {
+        const url = buildSubsonicUrl(cfg, 'getRandomSongs.view', {
+          size: Math.max(limit, 20),
+          genre: opts.style.trim(),
+        });
+        const res = await fetch(url, { signal: ctx.signal });
+        if (res.ok) {
+          const json = (await res.json()) as {
+            'subsonic-response'?: {
+              randomSongs?: { song?: SubsonicSong[] };
+            };
+          };
+          const items = (json['subsonic-response']?.randomSongs?.song ?? [])
+            .filter((s) => s.id && s.title)
+            .map(mapSubsonicSong);
+          if (items.length > 0) {
+            return {
+              items: items.slice(0, limit),
+              reason: `风格 · ${opts.style.trim()}`,
+            };
+          }
+        }
+      } catch (err) {
+        if (ctx.signal?.aborted) throw err;
+      }
+    }
+
+    // 2) Native OpenSubsonic getSimilarSongs2 when seeded with a subsonic track
+    if (
+      opts.seedTrack?.provider === 'subsonic' &&
+      opts.seedTrack.providerTrackId
+    ) {
+      try {
+        const url = buildSubsonicUrl(cfg, 'getSimilarSongs2.view', {
+          id: opts.seedTrack.providerTrackId,
+          count: limit,
+        });
+        const res = await fetch(url, { signal: ctx.signal });
+        if (res.ok) {
+          const json = (await res.json()) as {
+            'subsonic-response'?: {
+              similarSongs2?: { song?: SubsonicSong[] };
+            };
+          };
+          const items = (
+            json['subsonic-response']?.similarSongs2?.song ?? []
+          )
+            .filter((s) => s.id && s.title)
+            .map(mapSubsonicSong);
+          if (items.length > 0) {
+            return {
+              items: items.slice(0, limit),
+              reason: 'Subsonic 相似电台',
+            };
+          }
+        }
+      } catch (err) {
+        if (ctx.signal?.aborted) throw err;
+      }
+    }
+
+    // 2) Native OpenSubsonic getRandomSongs.view
+    const url = buildSubsonicUrl(cfg, 'getRandomSongs.view', {
+      size: Math.max(limit, 20),
+    });
+    const res = await fetch(url, { signal: ctx.signal });
+    if (!res.ok) return { items: [] };
+    const json = (await res.json()) as {
+      'subsonic-response'?: {
+        randomSongs?: { song?: SubsonicSong[] };
+      };
+    };
+    const items = (json['subsonic-response']?.randomSongs?.song ?? [])
+      .filter((s) => s.id && s.title)
+      .map(mapSubsonicSong);
+
+    return {
+      items: items.slice(0, limit),
+      reason: 'Subsonic 随机漫游',
     };
   },
 

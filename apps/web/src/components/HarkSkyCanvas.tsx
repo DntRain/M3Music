@@ -68,10 +68,10 @@ float valueNoise(vec2 p) {
 
 const mat2 ROT = mat2(0.80, -0.60, 0.60, 0.80);
 
-float fbm5(vec2 p) {
+float fbm4(vec2 p) {
   float v = 0.0;
-  float a = 0.52;
-  for (int i = 0; i < 5; i++) {
+  float a = 0.54;
+  for (int i = 0; i < 4; i++) {
     v += a * valueNoise(p);
     p = ROT * p * 2.03 + vec2(17.1, 31.7);
     a *= 0.5;
@@ -79,14 +79,10 @@ float fbm5(vec2 p) {
   return v;
 }
 
-float fbm3(vec2 p) {
-  float v = 0.0;
-  float a = 0.55;
-  for (int i = 0; i < 3; i++) {
-    v += a * valueNoise(p);
-    p = ROT * p * 2.12 + vec2(9.2, 13.4);
-    a *= 0.48;
-  }
+float fbm2(vec2 p) {
+  float v = 0.58 * valueNoise(p);
+  p = ROT * p * 2.12 + vec2(9.2, 13.4);
+  v += 0.30 * valueNoise(p);
   return v;
 }
 
@@ -134,11 +130,11 @@ void main() {
 
   // Domain-warped soft cumulus layer
   vec2 warp = vec2(
-    fbm3(plane * 0.85 + vec2(drift * 0.7, 2.3)),
-    fbm3(plane * 0.85 + vec2(-drift * 0.45, 7.1))
+    fbm2(plane * 0.85 + vec2(drift * 0.7, 2.3)),
+    fbm2(plane * 0.85 + vec2(-drift * 0.45, 7.1))
   );
   vec2 cloudCoord = plane * 1.35 + (warp - 0.5) * 0.72 + vec2(drift, drift * 0.12);
-  float baseNoise = fbm5(cloudCoord);
+  float baseNoise = fbm4(cloudCoord);
 
   // Cloud density controlled smoothly by weather cloudCover (0..1)
   float cover = clamp(uCloudCover, 0.12, 0.90);
@@ -147,12 +143,12 @@ void main() {
 
   // Directional soft lighting on cloud ridge toward sun/moon
   vec2 lightDir = normalize(uSunPos - vec2(0.5, 0.35) + vec2(0.001));
-  float litSample = fbm3(cloudCoord + lightDir * 0.18);
+  float litSample = fbm2(cloudCoord + lightDir * 0.18);
   float ridgeLight = clamp((baseNoise - litSample) * 1.85 + 0.58, 0.0, 1.0);
 
   // Secondary high wispy cirrus veil
   vec2 cirrusCoord = vec2(plane.x * 2.1 + drift * 1.35, plane.y * 0.95 - drift * 0.15);
-  float cirrusNoise = fbm3(cirrusCoord + warp * 0.35);
+  float cirrusNoise = fbm2(cirrusCoord + warp * 0.35);
   float cirrusMask = smoothstep(0.56, 0.86, cirrusNoise) * 0.34 * mix(0.65, 1.1, cover);
 
   // Fade clouds gracefully near horizon haze so edges never feel harsh
@@ -440,6 +436,7 @@ export function HarkSkyCanvas({
 
     let disposed = false;
     let rafId = 0;
+    let driftTimer = 0;
     let resumeTimer = 0;
     let lastClockRefreshMs = performance.now();
     let lastFrameMs = performance.now();
@@ -451,13 +448,28 @@ export function HarkSkyCanvas({
     const reducedMotionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
     let reducedMotion = reducedMotionMq.matches;
 
+    const clearTimers = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (driftTimer) {
+        window.clearTimeout(driftTimer);
+        driftTimer = 0;
+      }
+      if (resumeTimer) {
+        window.clearTimeout(resumeTimer);
+        resumeTimer = 0;
+      }
+    };
+
     const resize = () => {
       if (disposed) return;
       const rect = canvas.getBoundingClientRect();
-      // Sky clouds are ultra-soft: 0.75x capped-DPR backing buffer looks velvety while saving ~3-4x GPU fill rate
-      const scale = Math.min(window.devicePixelRatio || 1, 1.35) * 0.75;
-      const w = Math.max(1, Math.round(rect.width * scale));
-      const h = Math.max(1, Math.round(rect.height * scale));
+      // Sky clouds are ultra-soft: compact backing buffer upscaled bilinearly by GPU cuts fragment work ~6-10x
+      const scale = Math.min(window.devicePixelRatio || 1, 1) * 0.42;
+      const w = Math.max(1, Math.min(640, Math.round(rect.width * scale)));
+      const h = Math.max(1, Math.min(400, Math.round(rect.height * scale)));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
@@ -491,8 +503,21 @@ export function HarkSkyCanvas({
     };
 
     const scheduleFrame = () => {
-      if (disposed || rafId !== 0) return;
+      if (disposed || document.hidden || rafId !== 0) return;
+      if (driftTimer) {
+        window.clearTimeout(driftTimer);
+        driftTimer = 0;
+      }
       rafId = window.requestAnimationFrame(tick);
+    };
+
+    // Pace calm sky drift via setTimeout (~4.5fps) instead of spinning 60-144Hz rAF callbacks
+    const scheduleNextDrift = (delayMs = 220) => {
+      if (disposed || document.hidden || reducedMotion || driftTimer !== 0) return;
+      driftTimer = window.setTimeout(() => {
+        driftTimer = 0;
+        scheduleFrame();
+      }, delayMs);
     };
 
     const tick = (nowMs: number) => {
@@ -523,18 +548,17 @@ export function HarkSkyCanvas({
       );
       const isTransitioning = remainingDelta > 0.0012;
 
-      // Pace to ~30fps during steady sky drift; 60fps during theme transition
-      const minIntervalMs = isTransitioning ? 16 : 33;
-
       if (needsImmediatePaint || isTransitioning) {
         if (!inInputHold && !reducedMotion && elapsedMs > 0) {
-          simTime += Math.min(0.06, elapsedMs / 1000);
+          simTime += Math.min(0.08, elapsedMs / 1000);
         }
         lastFrameMs = nowMs;
         needsImmediatePaint = false;
         drawFrame();
-        if (isTransitioning || (!reducedMotion && !inInputHold)) {
+        if (isTransitioning) {
           scheduleFrame();
+        } else if (!reducedMotion && !inInputHold) {
+          scheduleNextDrift(220);
         }
         return;
       }
@@ -544,9 +568,9 @@ export function HarkSkyCanvas({
       }
 
       if (inInputHold) {
-        // Hark 2s Input-Hold GPU Gate: sleep until hold expires
+        // Hark 2.2s Input-Hold GPU Gate: sleep completely until hold expires
         if (!resumeTimer) {
-          const waitMs = Math.max(80, inputHoldUntil - nowMs + 20);
+          const waitMs = Math.max(100, inputHoldUntil - nowMs + 40);
           resumeTimer = window.setTimeout(() => {
             resumeTimer = 0;
             lastFrameMs = performance.now();
@@ -556,27 +580,37 @@ export function HarkSkyCanvas({
         return;
       }
 
-      if (elapsedMs >= minIntervalMs) {
-        simTime += Math.min(0.08, elapsedMs / 1000);
-        lastFrameMs = nowMs;
-        drawFrame();
-      }
-      scheduleFrame();
+      simTime += Math.min(0.25, Math.max(0.016, elapsedMs / 1000));
+      lastFrameMs = nowMs;
+      drawFrame();
+      scheduleNextDrift(220);
     };
 
-    // Hark 2-second Input-Hold GPU Gate: pause cloud animation during active typing/scrolling
+    // Hark 2.2-second Input-Hold GPU Gate: pause cloud animation completely during active typing/scrolling/clicking
     const handleUserInput = () => {
       if (disposed || reducedMotion) return;
-      inputHoldUntil = performance.now() + 2000;
+      inputHoldUntil = performance.now() + 2200;
+      if (driftTimer) {
+        window.clearTimeout(driftTimer);
+        driftTimer = 0;
+      }
+      if (!resumeTimer) {
+        resumeTimer = window.setTimeout(() => {
+          resumeTimer = 0;
+          if (!disposed && !document.hidden && performance.now() >= inputHoldUntil) {
+            lastFrameMs = performance.now();
+            scheduleFrame();
+          } else if (!disposed && !document.hidden) {
+            handleUserInput();
+          }
+        }, 2250);
+      }
     };
 
     const handleVisibilityChange = () => {
       if (disposed) return;
       if (document.hidden) {
-        if (rafId) {
-          window.cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
+        clearTimers();
       } else {
         lastFrameMs = performance.now();
         needsImmediatePaint = true;
@@ -594,7 +628,7 @@ export function HarkSkyCanvas({
     const handleContextLost = (e: Event) => {
       e.preventDefault();
       disposed = true;
-      if (rafId) window.cancelAnimationFrame(rafId);
+      clearTimers();
       setReady(false);
       onActiveChangeRef.current?.(false);
     };
@@ -629,8 +663,7 @@ export function HarkSkyCanvas({
     return () => {
       disposed = true;
       wakeRenderRef.current = null;
-      if (rafId) window.cancelAnimationFrame(rafId);
-      if (resumeTimer) window.clearTimeout(resumeTimer);
+      clearTimers();
       ro.disconnect();
       window.removeEventListener('keydown', handleUserInput);
       window.removeEventListener('wheel', handleUserInput);

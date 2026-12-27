@@ -9,7 +9,7 @@ import type {
   ProviderRuntimeContext,
 } from './base.js';
 
-const MB_USER_AGENT = 'M3MusicHub/0.1.0 (https://github.com/local/m3-music-hub)';
+const MB_USER_AGENT = 'AokoMusic/0.2.0 (https://github.com/DntRain/M3Music)';
 
 let mbQueueTail: Promise<void> = Promise.resolve();
 let mbLastRequestAt = 0;

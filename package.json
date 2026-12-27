@@ -1,8 +1,8 @@
 {
   "name": "m3-monorepo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "M3 — Unified Multi-Platform Music Hub",
+  "description": "Aoko Music — All your music, under one sky.",
   "workspaces": [
     "packages/*",
     "apps/server",
@@ -12,11 +12,18 @@
     "dev": "concurrently -n server,web -c cyan,magenta \"npm -w @m3/server run dev\" \"npm -w @m3/web run dev\"",
     "build": "npm -w @m3/shared run build && npm -w @m3/server run build && npm -w @m3/web run build",
     "start": "npm -w @m3/server run start",
-    "desktop": "npm run build && npm --prefix apps/desktop start",
+    "desktop": "npm run build && node apps/desktop/launch.cjs",
     "build:tui": "cargo build --release --manifest-path apps/tui/Cargo.toml",
     "tui": "cargo run --release --manifest-path apps/tui/Cargo.toml",
     "typecheck": "npm -w @m3/shared run typecheck && npm -w @m3/server run typecheck && npm -w @m3/web run typecheck",
-    "test": "npm -w @m3/server run test"
+    "test": "npm -w @m3/server run test && tsx --test apps/web/tests/*.test.ts && node --test apps/desktop/helpers.test.cjs",
+    "setup:desktop": "node scripts/setup-desktop.cjs",
+    "predesktop": "npm run setup:desktop",
+    "predev": "npm -w @m3/shared run build",
+    "pretest": "npm -w @m3/shared run build",
+    "pretypecheck": "npm -w @m3/shared run build",
+    "prebuild:tui": "npm -w @m3/shared run build && npm -w @m3/server run build",
+    "pretui": "npm -w @m3/shared run build && npm -w @m3/server run build"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
@@ -25,6 +32,9 @@
     "typescript": "^5.8.2"
   },
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=22.13.0"
+  },
+  "allowScripts": {
+    "esbuild": true
   }
 }

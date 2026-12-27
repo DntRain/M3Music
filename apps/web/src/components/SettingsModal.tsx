@@ -1,3 +1,4 @@
+import { setLanguage, tr, trackCount, useLanguage } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -5,6 +6,7 @@ import {
   ExternalLink,
   FolderSearch,
   HardDrive,
+  Languages,
   Loader2,
   LogIn,
   LogOut,
@@ -22,14 +24,14 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
-  Trash2,
   X,
   XCircle,
 } from 'lucide-react';
+import { AiSettings } from './AiSettings';
 import type {
   AiChatConfigPublic,
-  AiChatTestResult,
   ProviderCategory,
+  ProviderId,
   ProviderPublicState,
   SystemMediaState,
 } from '@m3/shared';
@@ -41,6 +43,7 @@ import {
   type DesktopPrefs,
 } from '../lib/api';
 import { usePlayer } from '../contexts/PlayerContext';
+import { ProviderIcon } from './ProviderIcon';
 import {
   getCurrentLocalHour,
   resolveSkyPalette,
@@ -166,8 +169,8 @@ function ProviderSettingRow({
             setTestResult({
               ok: true,
               message: res.account?.displayName
-                ? `已登录: ${res.account.displayName}`
-                : '已登录',
+                ? tr('已登录: {0}', res.account.displayName)
+                : tr('已登录'),
             });
           } else {
             setQrState((prev) =>
@@ -208,14 +211,14 @@ function ProviderSettingRow({
             setTestResult({
               ok: true,
               message: res.account?.displayName
-                ? `已登录: ${res.account.displayName}`
-                : '已登录',
+                ? tr('已登录: {0}', res.account.displayName)
+                : tr('已登录'),
             });
           } else if (res.status === 'error' || res.status === 'unknown') {
             setYtOAuthState(null);
             setTestResult({
               ok: false,
-              message: res.error || 'OAuth 授权失败',
+              message: res.error || tr('OAuth 授权失败'),
             });
           }
         })
@@ -254,7 +257,7 @@ function ProviderSettingRow({
     } catch (err) {
       setTestResult({
         ok: false,
-        message: err instanceof Error ? err.message : '无法启动 OAuth',
+        message: err instanceof Error ? err.message : tr('无法启动 OAuth'),
       });
     } finally {
       setYtOAuthStarting(false);
@@ -276,7 +279,7 @@ function ProviderSettingRow({
     } catch (err) {
       setTestResult({
         ok: false,
-        message: err instanceof Error ? err.message : '二维码获取失败',
+        message: err instanceof Error ? err.message : tr('二维码获取失败'),
       });
     } finally {
       setQrLoading(false);
@@ -337,8 +340,8 @@ function ProviderSettingRow({
           setTestResult({
             ok: Boolean(saved.account?.loggedIn),
             message: saved.account?.loggedIn
-              ? `已登录: ${saved.account.displayName || 'OK'}`
-              : '已保存',
+              ? tr('已登录: {0}', saved.account.displayName || 'OK')
+              : tr('已保存'),
           });
         } else if (loginRes.error) {
           setTestResult({ ok: false, message: loginRes.error });
@@ -346,7 +349,7 @@ function ProviderSettingRow({
       } catch (err) {
         setTestResult({
           ok: false,
-          message: err instanceof Error ? err.message : '登录失败',
+          message: err instanceof Error ? err.message : tr('登录失败'),
         });
       } finally {
         setLoggingIn(false);
@@ -378,13 +381,13 @@ function ProviderSettingRow({
       setTestResult({
         ok: Boolean(saved.account?.loggedIn),
         message: saved.account?.loggedIn
-          ? `已登录: ${saved.account.displayName || 'OK'}`
-          : '已保存',
+          ? tr('已登录: {0}', saved.account.displayName || 'OK')
+          : tr('已保存'),
       });
     } catch (err) {
       setTestResult({
         ok: false,
-        message: err instanceof Error ? err.message : '登录失败',
+        message: err instanceof Error ? err.message : tr('登录失败'),
       });
     } finally {
       setLoggingIn(false);
@@ -447,15 +450,15 @@ function ProviderSettingRow({
           const first = scanRes.missingFolders[0];
           setTestResult({
             ok: false,
-            message: `已保存，但目录不可访问: ${first.path} (${first.reason})`,
+            message: tr('已保存，但目录不可访问: {0} ({1})', first.path, first.reason),
           });
         } else if (scanRes) {
           setTestResult({
             ok: true,
-            message: `已保存并扫描 ${scanRes.scanned} 首本地曲目`,
+            message: tr('已保存并扫描 {0} 首本地曲目', scanRes.scanned),
           });
         } else {
-          setTestResult({ ok: true, message: '已保存' });
+          setTestResult({ ok: true, message: tr('已保存') });
         }
         return;
       }
@@ -485,18 +488,18 @@ function ProviderSettingRow({
           setTestResult({
             ok: true,
             message: authRes.account?.loggedIn
-              ? `已登录: ${authRes.account.displayName || 'OK'}`
-              : '已保存',
+              ? tr('已登录: {0}', authRes.account.displayName || 'OK')
+              : tr('已保存'),
           });
           return;
         }
       }
       onUpdated(res.provider);
-      setTestResult({ ok: true, message: '已保存' });
+      setTestResult({ ok: true, message: tr('已保存') });
     } catch (err) {
       setTestResult({
         ok: false,
-        message: err instanceof Error ? err.message : '失败',
+        message: err instanceof Error ? err.message : tr('失败'),
       });
     } finally {
       setSaving(false);
@@ -512,7 +515,7 @@ function ProviderSettingRow({
     } catch (err) {
       setTestResult({
         ok: false,
-        message: err instanceof Error ? err.message : '失败',
+        message: err instanceof Error ? err.message : tr('失败'),
       });
     } finally {
       setTesting(false);
@@ -533,16 +536,16 @@ function ProviderSettingRow({
             }}
           />
           <span className="text-[13px] font-medium text-[var(--foreground)] truncate">
-            {state.manifest.name}
+            {tr(state.manifest.name)}
           </span>
           {loggedIn && (
             <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[10px] truncate max-w-[110px]">
-              {state.account?.displayName || '已登录'}
+              {state.account?.displayName || tr('已登录')}
             </span>
           )}
           {!state.configured && state.enabled && (
             <span
-              title="待配置"
+              title={tr('待配置')}
               className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
             />
           )}
@@ -557,7 +560,7 @@ function ProviderSettingRow({
                     <button
                       type="button"
                       onClick={handleOpenExternalBackup}
-                      title="补充 Cookie / cURL"
+                      title={tr('补充 Cookie / cURL')}
                       className="h-7 px-2 rounded-md text-[11px] text-[var(--foreground)] bg-[var(--accent)] hover:opacity-85 flex items-center gap-1 cursor-pointer transition-opacity"
                     >
                       <span>Cookie</span>
@@ -574,7 +577,7 @@ function ProviderSettingRow({
                   ) : (
                     <LogOut size={11} />
                   )}
-                  <span>退出</span>
+                  <span>{tr('退出')}</span>
                 </button>
               </div>
             ) : (
@@ -590,13 +593,13 @@ function ProviderSettingRow({
                   ) : (
                     <LogIn size={11} />
                   )}
-                  <span>登录</span>
+                  <span>{tr('登录')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleOpenExternalBackup}
-                  title="打开浏览器"
-                  className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer transition-colors"
+                  title={tr('打开浏览器')}
+                  className="h-7 w-7 rounded-full flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer transition-colors"
                 >
                   <ExternalLink size={12} />
                 </button>
@@ -610,7 +613,7 @@ function ProviderSettingRow({
             className="h-7 px-2 rounded-md text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] flex items-center gap-1 cursor-pointer transition-colors"
           >
             {testing && <Loader2 size={11} className="animate-spin" />}
-            <span>测试</span>
+            <span>{tr('测试')}</span>
           </button>
 
           {hasConfig && (
@@ -623,8 +626,8 @@ function ProviderSettingRow({
                 setYtOAuthState(null);
                 setExpanded((v) => !v);
               }}
-              title="配置"
-              className={`h-7 w-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+              title={tr('配置')}
+              className={`h-7 w-7 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                 expanded
                   ? 'bg-[var(--accent)] text-[var(--foreground)]'
                   : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]'
@@ -637,6 +640,7 @@ function ProviderSettingRow({
           <button
             type="button"
             role="switch"
+            aria-label={tr(state.manifest.name)}
             aria-checked={state.enabled}
             disabled={saving}
             onClick={handleToggleEnabled}
@@ -647,8 +651,10 @@ function ProviderSettingRow({
             }`}
           >
             <span
-              className={`block w-3.5 h-3.5 rounded-full bg-white shadow-xs transition-transform ${
-                state.enabled ? 'translate-x-[16px]' : 'translate-x-[2px]'
+              className={`block w-3.5 h-3.5 rounded-full shadow-xs transition-transform ${
+                state.enabled
+                  ? 'translate-x-[16px] bg-[var(--primary-foreground)]'
+                  : 'translate-x-[2px] bg-white'
               }`}
             />
           </button>
@@ -684,7 +690,7 @@ function ProviderSettingRow({
                 placeholder={
                   state.config.clientSecret === '••••••••'
                     ? '••••••••'
-                    : '可选'
+                    : tr('可选')
                 }
                 className="w-full h-7 px-2 rounded-md bg-[var(--background)] border border-[var(--input)] text-xs font-mono focus:outline-none focus:border-[var(--primary)]"
               />
@@ -702,7 +708,7 @@ function ProviderSettingRow({
                 }
                 className="text-[var(--muted-foreground)] hover:text-[var(--foreground)] underline cursor-pointer"
               >
-                创建 Client ID
+                {tr('创建 Client ID')}
               </button>
               <button
                 type="button"
@@ -713,7 +719,7 @@ function ProviderSettingRow({
                 }}
                 className="text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
               >
-                Cookie 登录
+                {tr('Cookie 登录')}
               </button>
             </div>
 
@@ -726,7 +732,7 @@ function ProviderSettingRow({
                 }}
                 className="h-7 px-2.5 rounded-md text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer transition-colors"
               >
-                取消
+                {tr('取消')}
               </button>
               <button
                 type="submit"
@@ -737,7 +743,7 @@ function ProviderSettingRow({
                   <Loader2 size={11} className="animate-spin" />
                 )}
                 <span>
-                  {ytOAuthState ? '授权中...' : '浏览器授权'}
+                  {ytOAuthState ? tr('授权中...') : tr('浏览器授权')}
                 </span>
               </button>
             </div>
@@ -759,39 +765,36 @@ function ProviderSettingRow({
               <button
                 type="button"
                 onClick={() => void startBilibiliQr()}
-                className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-xs font-medium text-zinc-900 cursor-pointer"
+                title={tr('刷新')}
+                className="absolute inset-0 m-auto size-11 rounded-full bg-white shadow-sm flex items-center justify-center text-zinc-900 cursor-pointer"
               >
                 <RefreshCw size={16} />
-                <span>刷新</span>
               </button>
             )}
           </div>
 
           <div className="flex-1 min-w-0 space-y-2">
             <div className="text-xs font-medium text-[var(--foreground)]">
-              {qrState.status === 'waiting' && 'B站扫码'}
-              {qrState.status === 'scanned' && '请在手机确认'}
-              {qrState.status === 'expired' && '已过期'}
+              {qrState.status === 'waiting' && tr('B站扫码')}
+              {qrState.status === 'scanned' && tr('请在手机确认')}
+              {qrState.status === 'expired' && tr('已过期')}
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => void startBilibiliQr()}
                 disabled={qrLoading}
-                className="h-7 px-2.5 rounded-md bg-[var(--accent)] text-[11px] text-[var(--foreground)] hover:opacity-85 flex items-center gap-1 cursor-pointer"
+                title={tr('刷新')}
+                className="size-7 rounded-full m3-hark-orb-btn inline-flex items-center justify-center cursor-pointer disabled:opacity-45"
               >
-                <RefreshCw
-                  size={11}
-                  className={qrLoading ? 'animate-spin' : ''}
-                />
-                <span>刷新</span>
+                <RefreshCw size={13} className={qrLoading ? 'animate-spin' : ''} />
               </button>
               <button
                 type="button"
                 onClick={() => setQrState(null)}
                 className="h-7 px-2.5 rounded-md text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer"
               >
-                关闭
+                {tr('关闭')}
               </button>
             </div>
           </div>
@@ -807,7 +810,7 @@ function ProviderSettingRow({
             rows={2}
             value={loginInput}
             onChange={(e) => setLoginInput(e.target.value)}
-            placeholder="粘贴 Cookie 或 cURL..."
+            placeholder={tr('粘贴 Cookie 或 cURL...')}
             className="w-full px-2.5 py-1.5 rounded-md bg-[var(--background)] border border-[var(--input)] text-xs font-mono focus:outline-none focus:border-[var(--primary)]"
           />
           <div className="flex items-center justify-between gap-2">
@@ -817,7 +820,7 @@ function ProviderSettingRow({
               className="h-7 px-2 rounded-md text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] flex items-center gap-1 cursor-pointer transition-colors"
             >
               <ExternalLink size={11} />
-              <span>打开浏览器</span>
+              <span>{tr('打开浏览器')}</span>
             </button>
 
             <div className="flex items-center gap-1.5">
@@ -829,7 +832,7 @@ function ProviderSettingRow({
                 }}
                 className="h-7 px-2.5 rounded-md text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer transition-colors"
               >
-                取消
+                {tr('取消')}
               </button>
               <button
                 type="submit"
@@ -837,7 +840,7 @@ function ProviderSettingRow({
                 className="h-7 px-3 rounded-md bg-[var(--foreground)] text-[var(--background)] disabled:opacity-35 text-xs font-medium flex items-center gap-1 cursor-pointer"
               >
                 {loggingIn && <Loader2 size={11} className="animate-spin" />}
-                <span>登录</span>
+                <span>{tr('登录')}</span>
               </button>
             </div>
           </div>
@@ -856,7 +859,7 @@ function ProviderSettingRow({
                 return (
                   <label key={field.key} className="block space-y-1 sm:col-span-2">
                     <span className="text-[11px] text-[var(--muted-foreground)]">
-                      {field.label}
+                      {tr(field.label)}
                     </span>
                     <select
                       value={
@@ -874,7 +877,7 @@ function ProviderSettingRow({
                     >
                       {field.options?.map((opt) => (
                         <option key={opt.value} value={opt.value}>
-                          {opt.label}
+                          {tr(opt.label)}
                         </option>
                       ))}
                     </select>
@@ -894,7 +897,7 @@ function ProviderSettingRow({
                   <div key={field.key} className="space-y-1 sm:col-span-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] text-[var(--muted-foreground)]">
-                        {field.label}
+                        {tr(field.label)}
                       </span>
                       {state.manifest.id === 'local' &&
                         window.m3Desktop?.pickLocalFolders && (
@@ -926,14 +929,14 @@ function ProviderSettingRow({
                             className="h-6 px-2 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--accent)] text-[11px] text-[var(--foreground)] inline-flex items-center gap-1 cursor-pointer transition-colors"
                           >
                             <FolderSearch size={11} />
-                            <span>选择目录</span>
+                            <span>{tr('选择目录')}</span>
                           </button>
                         )}
                     </div>
                     <textarea
                       rows={3}
                       value={textVal}
-                      placeholder={field.placeholder}
+                      placeholder={field.placeholder && tr(field.placeholder)}
                       onChange={(e) => {
                         const raw = e.target.value;
                         setListTextDraft((prev) => ({
@@ -950,12 +953,12 @@ function ProviderSettingRow({
               return (
                 <label key={field.key} className="block space-y-1">
                   <span className="text-[11px] text-[var(--muted-foreground)]">
-                    {field.label}
+                    {tr(field.label)}
                   </span>
                   <input
                     type={field.type === 'password' ? 'password' : 'text'}
                     value={typeof val === 'string' ? val : ''}
-                    placeholder={field.placeholder}
+                    placeholder={field.placeholder && tr(field.placeholder)}
                     onChange={(e) =>
                       setDraft((prev) => ({
                         ...prev,
@@ -976,7 +979,7 @@ function ProviderSettingRow({
               className="h-7 px-3 rounded-md bg-[var(--foreground)] text-[var(--background)] text-xs font-medium flex items-center gap-1 cursor-pointer"
             >
               <Save size={11} />
-              <span>保存</span>
+              <span>{tr('保存')}</span>
             </button>
           </div>
         </form>
@@ -1024,6 +1027,8 @@ export function SettingsModal({
   desktopPrefs,
   onUpdateDesktopPrefs,
   onAiConfigUpdated,
+  radioSource,
+  onChangeRadioSource,
 }: {
   open: boolean;
   tab: SettingsTab;
@@ -1050,20 +1055,14 @@ export function SettingsModal({
     >,
   ) => void;
   onAiConfigUpdated?: (next: AiChatConfigPublic) => void;
+  radioSource: ProviderId;
+  onChangeRadioSource: (next: ProviderId) => void;
 }) {
+  const language = useLanguage();
   const backdropPressRef = useRef(false);
   const { audioSettings, updateAudioSettings } = usePlayer();
   const [bridgeState, setBridgeState] = useState<SystemMediaState | null>(null);
   const [bridgeLoading, setBridgeLoading] = useState(false);
-
-  // AI settings state (locked to OpenAI-compatible Quick Fast gateway)
-  const [aiConfig, setAiConfig] = useState<AiChatConfigPublic | null>(null);
-  const [aiBaseUrl, setAiBaseUrl] = useState('http://127.0.0.1:3426/v1');
-  const [aiPersona, setAiPersona] = useState('');
-  const [aiApiKey, setAiApiKey] = useState('');
-  const [aiSaving, setAiSaving] = useState(false);
-  const [aiTesting, setAiTesting] = useState(false);
-  const [aiFeedback, setAiFeedback] = useState<AiChatTestResult | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -1096,102 +1095,7 @@ export function SettingsModal({
     return () => window.clearInterval(timer);
   }, [open, tab]);
 
-  useEffect(() => {
-    if (!open || tab !== 'ai') return;
-    setAiFeedback(null);
-    void api
-      .getAiConfig()
-      .then((cfg) => {
-        setAiConfig(cfg);
-        setAiBaseUrl(cfg.baseUrl || 'http://127.0.0.1:3426/v1');
-        setAiPersona(cfg.personaStyle);
-        setAiApiKey(cfg.hasApiKey ? '••••••••' : '');
-      })
-      .catch(() => {});
-  }, [open, tab]);
-
   if (!open) return null;
-
-  const applyAiConfigState = (cfg: AiChatConfigPublic) => {
-    setAiConfig(cfg);
-    setAiBaseUrl(cfg.baseUrl || 'http://127.0.0.1:3426/v1');
-    setAiPersona(cfg.personaStyle);
-    setAiApiKey(cfg.hasApiKey ? '••••••••' : '');
-    onAiConfigUpdated?.(cfg);
-  };
-
-  const saveAiSettings = async (): Promise<boolean> => {
-    setAiSaving(true);
-    setAiFeedback(null);
-    try {
-      const updated = await api.updateAiConfig({
-        baseUrl: aiBaseUrl.trim() || 'http://127.0.0.1:3426/v1',
-        personaStyle: aiPersona.trim(),
-        ...(aiApiKey.trim() && aiApiKey.trim() !== '••••••••'
-          ? { apiKey: aiApiKey.trim() }
-          : {}),
-      });
-      applyAiConfigState(updated);
-      setAiFeedback({
-        ok: true,
-        latencyMs: 0,
-        model: updated.model,
-        backend: updated.backend,
-        message: '已保存',
-      });
-      return true;
-    } catch (err) {
-      setAiFeedback({
-        ok: false,
-        latencyMs: 0,
-        model: 'fast',
-        backend: 'openai-compat',
-        message: err instanceof Error ? err.message : '保存失败',
-      });
-      return false;
-    } finally {
-      setAiSaving(false);
-    }
-  };
-
-  const testAiSettings = async () => {
-    setAiTesting(true);
-    setAiFeedback(null);
-    try {
-      const savedOk = await saveAiSettings();
-      if (!savedOk) return;
-      const res = await api.testAiConnection();
-      setAiFeedback(res);
-    } catch (err) {
-      setAiFeedback({
-        ok: false,
-        latencyMs: 0,
-        model: 'fast',
-        backend: 'openai-compat',
-        message: err instanceof Error ? err.message : '测试失败',
-      });
-    } finally {
-      setAiTesting(false);
-    }
-  };
-
-  const clearAiKey = async () => {
-    setAiSaving(true);
-    setAiFeedback(null);
-    try {
-      const updated = await api.updateAiConfig({ clearApiKey: true });
-      applyAiConfigState(updated);
-      setAiFeedback({
-        ok: true,
-        latencyMs: 0,
-        model: updated.model,
-        backend: updated.backend,
-        message: '已清除',
-      });
-    } finally {
-      setAiSaving(false);
-    }
-  };
 
   const handleBridgeControl = async (
     action: 'play-pause' | 'next' | 'previous',
@@ -1201,14 +1105,14 @@ export function SettingsModal({
   };
 
   const navItems: Array<{ id: SettingsTab; label: string; icon: typeof Plug }> = [
-    { id: 'providers', label: '音源', icon: Plug },
+    { id: 'providers', label: tr('音源'), icon: Plug },
     { id: 'ai', label: 'AI', icon: Sparkles },
-    { id: 'bridge', label: '播放与桥接', icon: HardDrive },
-    { id: 'appearance', label: '外观', icon: Palette },
+    { id: 'bridge', label: tr('播放与桥接'), icon: HardDrive },
+    { id: 'appearance', label: tr('外观'), icon: Palette },
   ];
 
   const activeTitle =
-    navItems.find((item) => item.id === tab)?.label ?? '设置';
+    navItems.find((item) => item.id === tab)?.label ?? tr('设置');
 
   return (
     <div
@@ -1251,10 +1155,10 @@ export function SettingsModal({
             })}
           </div>
 
-          <div className="px-3 pt-3 border-t border-[var(--foreground)]/[0.06] flex items-baseline gap-1.5 text-[11px] text-[var(--muted-foreground)]">
+          <div className="m3-rounded-text px-3 pt-3 border-t border-[var(--foreground)]/[0.06] flex items-baseline gap-1.5 text-[11px] text-[var(--muted-foreground)]">
             <span>Crafted for</span>
-            <span className="m3-hark-wordmark text-[15px] text-[var(--foreground)]">
-              m3
+            <span className="text-[15px] text-[var(--foreground)]">
+              Aoko
             </span>
           </div>
         </nav>
@@ -1277,6 +1181,62 @@ export function SettingsModal({
           <div className="flex-1 overflow-y-auto m3-no-scrollbar p-6">
             {tab === 'providers' && (
               <div className="space-y-5">
+                {/* Default Roaming / Radio Engine Source */}
+                <section className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <h3 className="text-[11px] font-medium text-[var(--muted-foreground)]">
+                      {tr('Aoko Radio · 默认音源')}
+                    </h3>
+                    <span className="text-[11px] text-[var(--muted-foreground)]">
+                      {PROVIDER_UI_META[radioSource]?.name ?? radioSource}
+                    </span>
+                  </div>
+                  <div className="rounded-2xl m3-modal-group p-3 flex flex-wrap items-center gap-2">
+                    {(
+                      [
+                        'netease',
+                        'qqmusic',
+                        'bilibili',
+                        'ytmusic',
+                        'apple',
+                        'deezer',
+                        'subsonic',
+                        'local',
+                      ] as ProviderId[]
+                    ).map((pid) => {
+                      const st = providers.find((p) => p.manifest.id === pid);
+                      const ready = st?.enabled && st.configured;
+                      const active = radioSource === pid;
+                      const meta = PROVIDER_UI_META[pid];
+                      return (
+                        <button
+                          key={pid}
+                          type="button"
+                          disabled={!ready}
+                          onClick={() => onChangeRadioSource(pid)}
+                          title={
+                            ready
+                              ? meta?.name ?? pid
+                              : tr('{0}（未启用或未配置）', meta?.name ?? pid)
+                          }
+                          aria-label={meta?.name ?? pid}
+                          className={`h-9 w-9 rounded-full flex items-center justify-center cursor-pointer transition-all disabled:opacity-30 disabled:cursor-not-allowed ${
+                            active
+                              ? 'm3-hark-cta shadow-sm scale-105'
+                              : 'm3-hark-action-btn hover:scale-105'
+                          }`}
+                        >
+                          <ProviderIcon
+                            provider={pid}
+                            size={16}
+                            colored={!active}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
                 {CATEGORY_ORDER.map((cat) => {
                   const items = providers.filter(
                     (p) => p.manifest.category === cat.id,
@@ -1285,7 +1245,7 @@ export function SettingsModal({
                   return (
                     <section key={cat.id} className="space-y-2">
                       <h3 className="text-[11px] font-medium text-[var(--muted-foreground)] px-1">
-                        {cat.title}
+                        {tr(cat.title)}
                       </h3>
                       <div className="rounded-2xl m3-modal-group divide-y divide-[var(--foreground)]/[0.05] overflow-hidden">
                         {items.map((p) => (
@@ -1307,156 +1267,23 @@ export function SettingsModal({
               </div>
             )}
 
-            {tab === 'ai' && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between px-0.5">
-                  <h3 className="text-[11px] font-medium text-[var(--muted-foreground)]">
-                    AI 接口配置
-                  </h3>
-                  {aiConfig && (
-                    <span
-                      className={`text-[10.5px] font-mono ${
-                        aiConfig.configured
-                          ? 'text-emerald-400'
-                          : 'text-[var(--muted-foreground)]'
-                      }`}
-                    >
-                      {aiConfig.configured ? 'Ready' : '未配置'}
-                    </span>
-                  )}
-                </div>
-
-                <div className="rounded-2xl m3-modal-group p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-3 h-8 px-3 rounded-xl bg-[var(--foreground)]/[0.04]">
-                    <span className="text-[11px] text-[var(--muted-foreground)]">
-                      模型（已锁定）
-                    </span>
-                    <span className="text-xs font-mono text-[var(--foreground)]">
-                      Quick Fast (fast)
-                    </span>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-[11px] text-[var(--muted-foreground)]">
-                        API Key
-                      </label>
-                      {aiConfig?.hasApiKey && (
-                        <button
-                          type="button"
-                          onClick={() => void clearAiKey()}
-                          className="text-[11px] text-[var(--muted-foreground)] hover:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Trash2 size={10} />
-                          <span>清除</span>
-                        </button>
-                      )}
-                    </div>
-                    <input
-                      type="password"
-                      value={aiApiKey}
-                      onChange={(e) => setAiApiKey(e.target.value)}
-                      placeholder="qk_..."
-                      className="w-full h-8 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--input)] focus:border-[var(--primary)] focus:outline-none text-xs font-mono text-[var(--foreground)]"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="block text-[11px] text-[var(--muted-foreground)]">
-                      Base URL
-                    </label>
-                    <input
-                      type="text"
-                      value={aiBaseUrl}
-                      onChange={(e) => setAiBaseUrl(e.target.value)}
-                      placeholder="http://127.0.0.1:3426/v1"
-                      className="w-full h-8 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--input)] focus:border-[var(--primary)] focus:outline-none text-xs font-mono text-[var(--foreground)]"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="block text-[11px] text-[var(--muted-foreground)]">
-                      风格
-                    </label>
-                    <input
-                      type="text"
-                      value={aiPersona}
-                      onChange={(e) => setAiPersona(e.target.value)}
-                      placeholder="克制、懂音乐、不啰嗦"
-                      className="w-full h-8 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--input)] focus:border-[var(--primary)] focus:outline-none text-xs text-[var(--foreground)]"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <div className="text-xs min-w-0">
-                    {aiFeedback && (
-                      <span
-                        className={`inline-flex items-center gap-1.5 ${
-                          aiFeedback.ok ? 'text-emerald-400' : 'text-rose-400'
-                        }`}
-                      >
-                        {aiFeedback.ok ? (
-                          <CheckCircle2 size={13} />
-                        ) : (
-                          <XCircle size={13} />
-                        )}
-                        <span className="truncate">
-                          {aiFeedback.message}
-                          {aiFeedback.ok && aiFeedback.latencyMs > 0
-                            ? ` · ${aiFeedback.latencyMs}ms`
-                            : ''}
-                        </span>
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={aiSaving || aiTesting}
-                      onClick={() => void testAiSettings()}
-                      className="h-8 px-3 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--accent)] text-xs text-[var(--foreground)] inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer transition-colors"
-                    >
-                      {aiTesting && (
-                        <Loader2 size={12} className="animate-spin" />
-                      )}
-                      <span>测试</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={aiSaving || aiTesting}
-                      onClick={() => void saveAiSettings()}
-                      className="h-8 px-3.5 rounded-lg bg-[var(--foreground)] text-[var(--background)] text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer hover:opacity-90 transition-opacity"
-                    >
-                      {aiSaving ? (
-                        <Loader2 size={12} className="animate-spin" />
-                      ) : (
-                        <Save size={12} />
-                      )}
-                      <span>保存</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
+            {tab === 'ai' && <AiSettings onUpdated={onAiConfigUpdated} />}
 
             {tab === 'bridge' && (
               <div className="space-y-5">
                 {/* Playback Engine & Audio Processing */}
                 <section className="space-y-1.5">
                   <h3 className="text-[11px] font-medium text-[var(--muted-foreground)] px-0.5">
-                    播放内核与音频
+                    {tr('播放内核与音频')}
                   </h3>
                   <div className="rounded-2xl m3-modal-group divide-y divide-[var(--foreground)]/[0.05]">
                     <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-xs text-[var(--foreground)]">
-                          跨源静默自动回退
+                          {tr('跨源静默自动回退')}
                         </div>
                         <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                          遇到 VIP 试听或音频流失效时，自动无缝切换至其他可用音源
+                          {tr('遇到 VIP 试听或音频流失效时，自动无缝切换至其他可用音源')}
                         </div>
                       </div>
                       <button
@@ -1472,23 +1299,23 @@ export function SettingsModal({
                             : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'
                         }`}
                       >
-                        {audioSettings.autoFailover ? 'On' : 'Off'}
+                        {audioSettings.autoFailover ? tr('开启') : tr('关')}
                       </button>
                     </div>
 
                     <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-xs text-[var(--foreground)]">
-                          切歌淡入淡出 (Crossfade)
+                          {tr('切歌淡入淡出 (Crossfade)')}
                         </div>
                         <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                          双通道重叠衔接，消除切歌时的生硬停顿
+                          {tr('双通道重叠衔接，消除切歌时的生硬停顿')}
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         {(
                           [
-                            [0, '关'],
+                            [0, tr('关')],
                             [1.5, '1.5s'],
                             [2.5, '2.5s'],
                             [4, '4s'],
@@ -1516,10 +1343,10 @@ export function SettingsModal({
                     <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-xs text-[var(--foreground)]">
-                          跨平台响度均衡
+                          {tr('跨平台响度均衡')}
                         </div>
                         <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                          Web Audio 动态压限与安全限幅，拉平多音源混播音量落差
+                          {tr('Web Audio 动态压限与安全限幅，拉平多音源混播音量落差')}
                         </div>
                       </div>
                       <button
@@ -1535,7 +1362,7 @@ export function SettingsModal({
                             : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'
                         }`}
                       >
-                        {audioSettings.loudnessNormalize ? 'On' : 'Off'}
+                        {audioSettings.loudnessNormalize ? tr('开启') : tr('关')}
                       </button>
                     </div>
 
@@ -1543,10 +1370,10 @@ export function SettingsModal({
                       <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <div className="text-xs text-[var(--foreground)]">
-                            Linux MPRIS 系统媒体集成
+                            {tr('Linux MPRIS 系统媒体集成')}
                           </div>
                           <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                            注册 org.mpris.MediaPlayer2.m3，支持媒体键、Waybar 与锁屏显示
+                            {tr('注册 org.mpris.MediaPlayer2.m3，支持媒体键、Waybar 与锁屏显示')}
                           </div>
                         </div>
                         <button
@@ -1562,7 +1389,7 @@ export function SettingsModal({
                               : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'
                           }`}
                         >
-                          {audioSettings.mprisEnabled ? 'On' : 'Off'}
+                          {audioSettings.mprisEnabled ? tr('开启') : tr('关')}
                         </button>
                       </div>
                     )}
@@ -1572,12 +1399,12 @@ export function SettingsModal({
                 {/* Local Scan Section */}
                 <section className="space-y-1.5">
                   <h3 className="text-[11px] font-medium text-[var(--muted-foreground)] px-0.5">
-                    本地
+                    {tr('本地')}
                   </h3>
                   <div className="rounded-2xl m3-modal-group p-3.5 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-[var(--foreground)]">
-                        {localCount} 首
+                        {trackCount(localCount)}
                       </span>
                       <button
                         type="button"
@@ -1590,7 +1417,7 @@ export function SettingsModal({
                         ) : (
                           <FolderSearch size={12} />
                         )}
-                        <span>扫描</span>
+                        <span>{tr('扫描')}</span>
                       </button>
                     </div>
                     {scanMessage && (
@@ -1611,13 +1438,10 @@ export function SettingsModal({
                       type="button"
                       onClick={loadBridgeStatus}
                       disabled={bridgeLoading}
-                      className="text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] flex items-center gap-1 cursor-pointer"
+                      title={tr('刷新')}
+                      className="size-7 rounded-full m3-hark-orb-btn inline-flex items-center justify-center cursor-pointer disabled:opacity-45"
                     >
-                      <RefreshCw
-                        size={11}
-                        className={bridgeLoading ? 'animate-spin' : ''}
-                      />
-                      <span>刷新</span>
+                      <RefreshCw size={13} className={bridgeLoading ? 'animate-spin' : ''} />
                     </button>
                   </div>
 
@@ -1629,7 +1453,7 @@ export function SettingsModal({
                           className="text-[var(--muted-foreground)] shrink-0"
                         />
                         <span className="text-xs text-[var(--foreground)] truncate">
-                          {bridgeState?.activePlayer || '无播放器'}
+                          {bridgeState?.activePlayer || tr('无播放器')}
                         </span>
                       </div>
                       {bridgeState?.status && (
@@ -1646,7 +1470,7 @@ export function SettingsModal({
                             {bridgeState.title}
                           </div>
                           <div className="text-xs text-[var(--muted-foreground)] mt-0.5">
-                            {bridgeState.artist || '未知'}
+                            {bridgeState.artist || tr('未知')}
                             {bridgeState.album ? ` · ${bridgeState.album}` : ''}
                           </div>
                           {bridgeState.lengthMs && (
@@ -1662,14 +1486,14 @@ export function SettingsModal({
                             <button
                               type="button"
                               onClick={() => handleBridgeControl('previous')}
-                              className="h-7 w-7 rounded-md hover:bg-[var(--accent)] flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
+                              className="h-7 w-7 rounded-full hover:bg-[var(--accent)] flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
                             >
                               <SkipBack size={13} />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleBridgeControl('play-pause')}
-                              className="h-7 w-7 rounded-md bg-[var(--foreground)] text-[var(--background)] flex items-center justify-center cursor-pointer"
+                              className="h-7 w-7 rounded-full bg-[var(--foreground)] text-[var(--background)] flex items-center justify-center cursor-pointer"
                             >
                               {bridgeState.status === 'Playing' ? (
                                 <Pause size={12} />
@@ -1684,7 +1508,7 @@ export function SettingsModal({
                             <button
                               type="button"
                               onClick={() => handleBridgeControl('next')}
-                              className="h-7 w-7 rounded-md hover:bg-[var(--accent)] flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
+                              className="h-7 w-7 rounded-full hover:bg-[var(--accent)] flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
                             >
                               <SkipForward size={13} />
                             </button>
@@ -1701,7 +1525,7 @@ export function SettingsModal({
                             className="h-7 px-2.5 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--accent)] text-xs flex items-center gap-1.5 cursor-pointer"
                           >
                             <Search size={11} />
-                            <span>解析</span>
+                            <span>{tr('解析')}</span>
                           </button>
                         </div>
                       </div>
@@ -1713,15 +1537,33 @@ export function SettingsModal({
 
             {tab === 'appearance' && (
               <div className="space-y-4">
+                <label className="m3-modal-group flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5">
+                  <span className="inline-flex items-center gap-2 text-[13px]">
+                    <Languages size={16} aria-hidden="true" />
+                    {tr('界面语言')}
+                  </span>
+                  <select
+                    id="interface-language"
+                    value={language}
+                    onChange={(event) =>
+                      setLanguage(event.target.value === 'en-US' ? 'en-US' : 'zh-CN')
+                    }
+                    className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-xs cursor-pointer"
+                  >
+                    <option lang="zh-CN" value="zh-CN">简体中文</option>
+                    <option lang="en-US" value="en-US">English</option>
+                  </select>
+                </label>
+
                 <section className="space-y-1.5">
                   <h3 className="text-[11px] font-medium text-[var(--muted-foreground)] px-0.5">
-                    Theme
+                    {tr('主题')}
                   </h3>
                   <div className="grid grid-cols-2 gap-2.5">
                     {(
                       [
-                        ['dark', 'Dark', Moon],
-                        ['light', 'Light', Sun],
+                        ['dark', tr('深色'), Moon],
+                        ['light', tr('浅色'), Sun],
                       ] as const
                     ).map(([id, label, Icon]) => {
                       const active = theme === id;
@@ -1749,15 +1591,15 @@ export function SettingsModal({
                   <div className="flex items-center justify-between px-0.5">
                     <h3 className="text-[11px] font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
                       <CloudSun size={12} />
-                      <span>动态天空引擎</span>
+                      <span>{tr('动态天空引擎')}</span>
                     </h3>
                     <span className="text-[10.5px] text-[var(--muted-foreground)] font-mono">
-                      {resolveSkyPalette(
+                      {tr(resolveSkyPalette(
                         getCurrentLocalHour(),
                         theme,
                         skySettings.timeMode,
-                      ).phaseLabel}
-                      {skySettings.enabled && !skyWebglActive ? ' · 静态回退' : ''}
+                      ).phaseLabel)}
+                      {skySettings.enabled && !skyWebglActive ? tr(' · 静态回退') : ''}
                     </span>
                   </div>
 
@@ -1765,10 +1607,10 @@ export function SettingsModal({
                     <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-xs text-[var(--foreground)]">
-                          实时动态天空
+                          {tr('实时动态天空')}
                         </div>
                         <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                          WebGL 大气光影与慢漂云层，打字/滚动时自动休眠节能
+                          {tr('WebGL 大气光影与慢漂云层，打字/滚动时自动休眠节能')}
                         </div>
                       </div>
                       <button
@@ -1782,7 +1624,7 @@ export function SettingsModal({
                             : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'
                         }`}
                       >
-                        {skySettings.enabled ? 'On' : 'Off'}
+                        {skySettings.enabled ? tr('开启') : tr('关')}
                       </button>
                     </div>
 
@@ -1791,17 +1633,17 @@ export function SettingsModal({
                         <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
                           <div className="min-w-0">
                             <div className="text-xs text-[var(--foreground)]">
-                              天色演化模式
+                              {tr('天色演化模式')}
                             </div>
                             <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                              按本地时钟平滑切换拂晓、晴空、晚霞与星空
+                              {tr('按本地时钟平滑切换拂晓、晴空、晚霞与星空')}
                             </div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
                             {(
                               [
-                                ['realtime', '随时间'],
-                                ['theme', '固定氛围'],
+                                ['realtime', tr('随时间')],
+                                ['theme', tr('固定氛围')],
                               ] as const
                             ).map(([modeId, label]) => (
                               <button
@@ -1825,17 +1667,17 @@ export function SettingsModal({
                         <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
                           <div className="min-w-0">
                             <div className="text-xs text-[var(--foreground)] flex items-center gap-2">
-                              <span>实时天气云量</span>
+                              <span>{tr('实时天气云量')}</span>
                               {skySettings.weatherSync && skyWeather?.ok && (
                                 <span className="text-[10.5px] font-mono text-[var(--muted-foreground)]">
                                   {skyWeather.city ? `${skyWeather.city} · ` : ''}
-                                  {skyWeather.weatherLabel} · 云量{' '}
+                                  {tr(skyWeather.weatherLabel)} {tr('· 云量')}{' '}
                                   {Math.round(skyWeather.cloudCover * 100)}%
                                 </span>
                               )}
                             </div>
                             <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                              通过 Open-Meteo 同步当地云量与微风流速，离线自动静默回退
+                              {tr('通过 Open-Meteo 同步当地云量与微风流速，离线自动静默回退')}
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -1843,8 +1685,8 @@ export function SettingsModal({
                               <button
                                 type="button"
                                 onClick={onRefreshSkyWeather}
-                                title="刷新实时天气"
-                                className="h-6 w-6 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] flex items-center justify-center cursor-pointer"
+                                title={tr('刷新实时天气')}
+                                className="h-6 w-6 rounded-full border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] flex items-center justify-center cursor-pointer"
                               >
                                 <RefreshCw size={11} />
                               </button>
@@ -1862,7 +1704,7 @@ export function SettingsModal({
                                   : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'
                               }`}
                             >
-                              {skySettings.weatherSync ? 'On' : 'Off'}
+                              {skySettings.weatherSync ? tr('开启') : tr('关')}
                             </button>
                           </div>
                         </div>
@@ -1870,10 +1712,10 @@ export function SettingsModal({
                         <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
                           <div className="min-w-0">
                             <div className="text-xs text-[var(--foreground)]">
-                              随日出日落自动切换明暗
+                              {tr('随日出日落自动切换明暗')}
                             </div>
                             <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-                              开启后在日出/日落时自动同步 Light 与 Dark 主题
+                              {tr('开启后在日出/日落时自动同步 Light 与 Dark 主题')}
                             </div>
                           </div>
                           <button
@@ -1889,7 +1731,7 @@ export function SettingsModal({
                                 : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'
                             }`}
                           >
-                            {skySettings.autoTheme ? 'On' : 'Off'}
+                            {skySettings.autoTheme ? tr('开启') : tr('关')}
                           </button>
                         </div>
                       </>
@@ -1900,12 +1742,12 @@ export function SettingsModal({
                 {window.m3Desktop?.isElectron && (
                   <section className="space-y-1.5">
                     <h3 className="text-[11px] font-medium text-[var(--muted-foreground)] px-0.5">
-                      桌面
+                      {tr('桌面')}
                     </h3>
                     <div className="rounded-2xl m3-modal-group divide-y divide-[var(--foreground)]/[0.05]">
                       <div className="px-3.5 py-2 flex items-center justify-between gap-3">
                         <span className="text-xs text-[var(--foreground)]">
-                          关闭至托盘
+                          {tr('关闭至托盘')}
                         </span>
                         <button
                           type="button"
@@ -1920,13 +1762,13 @@ export function SettingsModal({
                               : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'
                           }`}
                         >
-                          {desktopPrefs.closeToTray ? 'On' : 'Off'}
+                          {desktopPrefs.closeToTray ? tr('开启') : tr('关')}
                         </button>
                       </div>
 
                       <div className="px-3.5 py-2 flex items-center justify-between gap-3">
                         <span className="text-xs text-[var(--foreground)]">
-                          启动时隐藏
+                          {tr('启动时隐藏')}
                         </span>
                         <button
                           type="button"
@@ -1941,7 +1783,7 @@ export function SettingsModal({
                               : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'
                           }`}
                         >
-                          {desktopPrefs.startHidden ? 'On' : 'Off'}
+                          {desktopPrefs.startHidden ? tr('开启') : tr('关')}
                         </button>
                       </div>
                     </div>
@@ -1950,22 +1792,22 @@ export function SettingsModal({
 
                 <section className="space-y-1.5">
                   <h3 className="text-[11px] font-medium text-[var(--muted-foreground)] px-0.5">
-                    快捷键
+                    {tr('快捷键')}
                   </h3>
                   <div className="rounded-2xl m3-modal-group divide-y divide-[var(--foreground)]/[0.05]">
                     {[
-                      ['⌘K', '命令面板'],
-                      ['⌘B', '切换侧栏'],
-                      ['⌘1 / ⌘2', 'Chat / 搜歌'],
-                      ['/ 或 ⌘L', '聚焦搜歌'],
-                      ['↑ / ↓ / Enter', '列表选歌播'],
-                      ['I', '歌曲详情'],
-                      ['Space', '播放暂停'],
-                      ['← / →', '快进退 5s'],
-                      ['Alt+←/→', '切歌'],
-                      ['L', 'Now Playing'],
-                      ['M', '静音'],
-                      ['Esc', '关闭'],
+                      ['⌘K', tr('命令面板')],
+                      ['⌘B', tr('切换侧栏')],
+                      ['⌘1 / ⌘2', tr('Chat / 搜歌')],
+                      [tr('/ 或 ⌘L'), tr('聚焦搜歌')],
+                      ['↑ / ↓ / Enter', tr('列表选歌播')],
+                      ['I', tr('歌曲详情')],
+                      ['Space', tr('播放暂停')],
+                      ['← / →', tr('快进退 5s')],
+                      ['Alt+←/→', tr('切歌')],
+                      ['L', tr('播放页')],
+                      ['M', tr('静音')],
+                      ['Esc', tr('关闭')],
                     ].map(([key, label]) => (
                       <div
                         key={key}

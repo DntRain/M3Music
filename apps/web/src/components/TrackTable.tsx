@@ -1,3 +1,4 @@
+import { tr } from '../lib/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Heart, ListEnd, ListPlus, Pause, Play, Trash2 } from 'lucide-react';
 import type {
@@ -205,7 +206,7 @@ export function TrackTable({
                 </div>
                 {track.versionTag && (
                   <span className="shrink-0 px-1.5 py-[1px] rounded bg-[var(--accent)] border border-[var(--border)] text-[9.5px] font-mono text-[var(--muted-foreground)] leading-tight">
-                    {VERSION_LABELS[track.versionTag]}
+                    {tr(VERSION_LABELS[track.versionTag])}
                   </span>
                 )}
               </div>
@@ -239,7 +240,7 @@ export function TrackTable({
                     e.stopPropagation();
                     playNextTrack(track);
                   }}
-                  title="下一首播放"
+                  title={tr('下一首播放')}
                   className={`p-1.5 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] transition-opacity cursor-pointer ${
                     isSelected
                       ? 'opacity-100'
@@ -256,7 +257,7 @@ export function TrackTable({
                       e.stopPropagation();
                       onToggleSave(track);
                     }}
-                    title={isSaved ? '取消收藏' : '收藏'}
+                    title={isSaved ? tr('取消收藏') : tr('收藏')}
                     className={`p-1.5 rounded-md transition-opacity cursor-pointer ${
                       isSaved
                         ? 'opacity-100 text-[var(--primary)]'
@@ -283,7 +284,7 @@ export function TrackTable({
                           playlistMenuKey === row.key ? null : row.key,
                         );
                       }}
-                      title="添加到歌单"
+                      title={tr('添加到歌单')}
                       className={`p-1.5 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] transition-opacity cursor-pointer ${
                         isSelected || playlistMenuKey === row.key
                           ? 'opacity-100'
@@ -300,7 +301,7 @@ export function TrackTable({
                       >
                         {playlists.length === 0 ? (
                           <div className="px-2 py-1.5 text-xs text-[var(--muted-foreground)]">
-                            暂无歌单
+                            {tr('暂无歌单')}
                           </div>
                         ) : (
                           playlists.map((pl) => (

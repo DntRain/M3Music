@@ -1,3 +1,4 @@
+import { tr, useLanguage } from '../lib/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Lock, Search, Settings2 } from 'lucide-react';
 import type {
@@ -7,6 +8,7 @@ import type {
   ProviderPublicState,
 } from '@m3/shared';
 import { PROVIDER_UI_META } from '../lib/api';
+import { ProviderIcon } from './ProviderIcon';
 
 export interface SourceSelection {
   mode: 'single' | 'multi';
@@ -103,7 +105,7 @@ export function describeSourceSelection(
     };
   }
   return {
-    label: `${selection.providers.length} 源`,
+    label: tr('{0} 源', selection.providers.length),
     dotColor: 'var(--primary)',
   };
 }
@@ -156,18 +158,19 @@ export function SourceModelPicker({
     };
   }, [open]);
 
+  const language = useLanguage();
   const filteredList = useMemo(() => {
     const q = filter.trim().toLowerCase();
     return searchableProviders.filter((p) => {
       if (category !== 'all' && p.manifest.category !== category) return false;
       if (!q) return true;
       return (
-        p.manifest.name.toLowerCase().includes(q) ||
+        tr(p.manifest.name).toLowerCase().includes(q) ||
         p.manifest.shortName.toLowerCase().includes(q) ||
         p.manifest.id.toLowerCase().includes(q)
       );
     });
-  }, [searchableProviders, category, filter]);
+  }, [searchableProviders, category, filter, language]);
 
   const activeSummary = describeSourceSelection(selection, providers);
 
@@ -230,16 +233,26 @@ export function SourceModelPicker({
         type="button"
         onClick={() => setOpen((v) => !v)}
         data-popup-open={open ? 'true' : undefined}
-        className="h-7.5 px-3 rounded-full m3-hark-action-btn data-[popup-open=true]:bg-[var(--card)] flex items-center gap-1.5 text-xs text-[var(--foreground)] cursor-pointer"
-        title="音源"
+        className="h-7.5 px-2.5 rounded-full m3-hark-action-btn data-[popup-open=true]:bg-[var(--card)] flex items-center gap-1.5 text-xs text-[var(--foreground)] cursor-pointer"
+        title={tr('音源: {0}', activeSummary.label)}
       >
-        <span
-          className="w-2 h-2 rounded-full shrink-0"
-          style={{ backgroundColor: activeSummary.dotColor }}
-        />
-        <span className="font-medium truncate max-w-[140px]">
-          {activeSummary.label}
-        </span>
+        {selection.mode === 'single' || selection.providers.length <= 1 ? (
+          <ProviderIcon
+            provider={selection.providers[0] ?? 'ytmusic'}
+            size={14}
+          />
+        ) : (
+          <span className="inline-flex items-center gap-1">
+            {selection.providers.slice(0, 4).map((pid) => (
+              <ProviderIcon key={pid} provider={pid} size={13} />
+            ))}
+            {selection.providers.length > 4 && (
+              <span className="font-mono text-[10px] text-[var(--muted-foreground)]">
+                +{selection.providers.length - 4}
+              </span>
+            )}
+          </span>
+        )}
         <ChevronDown size={12} className="text-[var(--muted-foreground)]" />
       </button>
 
@@ -270,7 +283,7 @@ export function SourceModelPicker({
                       : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]'
                   }`}
                 >
-                  {preset.label}
+                  {tr(preset.label)}
                 </button>
               );
             })}
@@ -286,7 +299,7 @@ export function SourceModelPicker({
                     key={cat.id}
                     type="button"
                     onClick={() => setCategory(cat.id)}
-                    title={cat.title}
+                    title={tr(cat.title)}
                     className={`relative w-7 h-7 rounded-md flex items-center justify-center font-mono text-[10px] font-medium transition-colors cursor-pointer ${
                       active
                         ? 'bg-[var(--accent)] text-[var(--foreground)]'
@@ -315,7 +328,7 @@ export function SourceModelPicker({
                     type="text"
                     value={filter}
                     onChange={(e) => setFilter(e.target.value)}
-                    placeholder="筛选..."
+                    placeholder={tr('筛选...')}
                     className="w-full h-6 pl-5 pr-1.5 rounded bg-transparent text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
                   />
                 </div>
@@ -330,7 +343,7 @@ export function SourceModelPicker({
                         : 'text-[var(--muted-foreground)]'
                     }`}
                   >
-                    单
+                    {tr('单')}
                   </button>
                   <button
                     type="button"
@@ -341,7 +354,7 @@ export function SourceModelPicker({
                         : 'text-[var(--muted-foreground)]'
                     }`}
                   >
-                    多
+                    {tr('多')}
                   </button>
                 </div>
               </div>
@@ -349,7 +362,7 @@ export function SourceModelPicker({
               <div className="flex-1 overflow-y-auto p-1 space-y-0.5">
                 {filteredList.length === 0 ? (
                   <div className="py-8 text-center text-xs text-[var(--muted-foreground)]">
-                    无结果
+                    {tr('无结果')}
                   </div>
                 ) : (
                   filteredList.map((p) => {
@@ -370,16 +383,13 @@ export function SourceModelPicker({
                         } ${!ready ? 'opacity-50' : ''}`}
                       >
                         <span className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{
-                              backgroundColor: ready
-                                ? meta?.color ?? '#a3a3a3'
-                                : 'var(--muted-foreground)',
-                            }}
+                          <ProviderIcon
+                            provider={id}
+                            size={14}
+                            colored={ready}
                           />
                           <span className="text-xs truncate">
-                            {p.manifest.name}
+                            {tr(p.manifest.name)}
                           </span>
                         </span>
 
@@ -412,7 +422,7 @@ export function SourceModelPicker({
               className="text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] flex items-center gap-1 cursor-pointer"
             >
               <Settings2 size={11} />
-              <span>设置...</span>
+              <span>{tr('设置...')}</span>
             </button>
           </div>
         </div>

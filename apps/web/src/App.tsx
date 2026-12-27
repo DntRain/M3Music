@@ -1,3 +1,4 @@
+import { tr, useLanguage } from './lib/i18n';
 import {
   Suspense,
   lazy,
@@ -12,6 +13,7 @@ import {
   mergeSearchPages,
   type AiChatConfigPublic,
   type CanonicalTrack,
+  type CloudPlaylistSummary,
   type CloudPlaylistsResponse,
   type GeminiThinkingLevel,
   type LocalTrackRecord,
@@ -19,15 +21,18 @@ import {
   type Playlist,
   type ProviderId,
   type ProviderPublicState,
+  type RadioSeed,
   type RecommendationsResponse,
   type SourceVariant,
   type TrackDossier,
   type UnifiedSearchResponse,
 } from '@m3/shared';
 import { HarkSkyCanvas } from './components/HarkSkyCanvas';
+import { TrackDetailsDialog, type TrackCardProps } from './components/TrackCard';
 import { PlayerDock } from './components/PlayerDock';
 import { SearchWorkspace } from './components/SearchWorkspace';
 import type { SettingsTab } from './components/SettingsModal';
+import type { SidebarSectionsProps } from './components/SidebarSections';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import {
   SidebarHubView,
@@ -46,11 +51,6 @@ import { api, type DesktopPrefs } from './lib/api';
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({
     default: m.CommandPalette,
-  })),
-);
-const DossierInspector = lazy(() =>
-  import('./components/DossierInspector').then((m) => ({
-    default: m.DossierInspector,
   })),
 );
 const HistoryView = lazy(() =>
@@ -73,6 +73,11 @@ const PlaylistsView = lazy(() =>
     default: m.PlaylistsView,
   })),
 );
+const RadioView = lazy(() =>
+  import('./components/RadioView').then((m) => ({
+    default: m.RadioView,
+  })),
+);
 const RecommendView = lazy(() =>
   import('./components/RecommendView').then((m) => ({
     default: m.RecommendView,
@@ -92,8 +97,7 @@ import {
   type SkyWeatherSnapshot,
 } from './lib/sky';
 
-const DEFAULT_SIDEBAR_WIDTH = 248;
-const DEFAULT_INSPECTOR_WIDTH = 360;
+const DEFAULT_SIDEBAR_WIDTH = 288;
 
 const DEFAULT_SELECTION: SourceSelection = {
   mode: 'single',
@@ -150,16 +154,21 @@ function loadInitialSessions(): SearchSession[] {
 }
 
 function Workbench() {
+  const language = useLanguage();
+  useEffect(() => {
+    document.documentElement.lang = language;
+    window.m3Desktop?.setLanguage?.(language);
+  }, [language]);
+
   const {
     activeTrack,
     isPlaying,
-    currentTimeMs,
     updateActiveTrack,
     playTrack,
     playNextTrack,
     enqueueTrack,
     togglePlay,
-    seekTo,
+    seekBy,
     nextTrack,
     prevTrack,
     toggleMute,
@@ -244,11 +253,8 @@ function Workbench() {
     mq.addEventListener('change', sync);
     return () => mq.removeEventListener('change', sync);
   }, []);
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() =>
-    loadNumericStorage('m3-sidebar-width', DEFAULT_SIDEBAR_WIDTH, 200, 380),
-  );
-  const [inspectorWidth, setInspectorWidth] = useState<number>(() =>
-    loadNumericStorage('m3-inspector-width', DEFAULT_INSPECTOR_WIDTH, 280, 500),
+  const [sidebarWidth] = useState<number>(() =>
+    loadNumericStorage('m3-sidebar-width', DEFAULT_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH, 380),
   );
 
   const [sourceSelection, setSourceSelection] = useState<SourceSelection>(
@@ -265,6 +271,39 @@ function Workbench() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<NavTab>('discover');
+  const [radioSource, setRadioSource] = useState<ProviderId>(() => {
+    try {
+      const saved = localStorage.getItem('m3-radio-source') as ProviderId | null;
+      return saved || 'netease';
+    } catch {
+      return 'netease';
+    }
+  });
+  const handleChangeRadioSource = useCallback((next: ProviderId) => {
+    setRadioSource(next);
+    try {
+      localStorage.setItem('m3-radio-source', next);
+    } catch {
+      // ignore
+    }
+  }, []);
+  const [incomingRadioSeed, setIncomingRadioSeed] = useState<RadioSeed | null>(
+    null,
+  );
+
+  const handleStartRadioFromTrack = useCallback((track: CanonicalTrack) => {
+    const primary =
+      track.sources.find((s) => s.provider === track.primarySource) ??
+      track.sources[0];
+    setIncomingRadioSeed({
+      title: track.title,
+      artists: track.artists,
+      canonicalId: track.canonicalId,
+      provider: primary?.provider ?? track.primarySource,
+      providerTrackId: primary?.providerTrackId,
+    });
+    setActiveTab('radio');
+  }, []);
 
   // When widening back above 960px while on the compact "主页" hub tab,
   // smoothly return to desktop split mode with the sidebar restored.
@@ -286,13 +325,15 @@ function Workbench() {
   const [librarySubTab, setLibrarySubTab] = useState<'saved' | 'local'>('saved');
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string>('');
   const [playlistMode, setPlaylistMode] = useState<'local' | 'cloud'>('local');
+  const [playlistsOpen, setPlaylistsOpen] = useState(false);
+  const [selectedCloud, setSelectedCloud] = useState<CloudPlaylistSummary | null>(null);
   const [cloudPlaylists, setCloudPlaylists] =
     useState<CloudPlaylistsResponse | null>(null);
   const [cloudPlaylistsLoading, setCloudPlaylistsLoading] = useState(false);
   const [cloudPlaylistsError, setCloudPlaylistsError] = useState<string | null>(
     null,
   );
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [detailsTrack, setDetailsTrack] = useState<CanonicalTrack | null>(null);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
@@ -324,6 +365,8 @@ function Workbench() {
   const searchReqIdRef = useRef(0);
 
   const [aiConfig, setAiConfig] = useState<AiChatConfigPublic | null>(null);
+  // Compact windows leave the chat workspace to open settings from Home.
+  const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessageRecord[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
@@ -341,7 +384,7 @@ function Workbench() {
   const [recommendLoading, setRecommendLoading] = useState(false);
   const [recommendError, setRecommendError] = useState<string | null>(null);
 
-  // Inspector state
+  // Track selection and shared song data
   const [inspectedTrack, setInspectedTrack] = useState<CanonicalTrack | null>(
     null,
   );
@@ -458,14 +501,6 @@ function Workbench() {
   }, [sidebarOpen]);
 
   useEffect(() => {
-    localStorage.setItem('m3-sidebar-width', String(sidebarWidth));
-  }, [sidebarWidth]);
-
-  useEffect(() => {
-    localStorage.setItem('m3-inspector-width', String(inspectorWidth));
-  }, [inspectorWidth]);
-
-  useEffect(() => {
     localStorage.setItem(
       'm3-source-selection',
       JSON.stringify(sourceSelection),
@@ -519,6 +554,7 @@ function Workbench() {
   // Global hotkeys (Cmd/Ctrl+K, B, 1, 2, Escape, Space, L)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (detailsTrack) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((v) => !v);
@@ -615,12 +651,12 @@ function Workbench() {
         }
         if (e.key === 'ArrowRight') {
           e.preventDefault();
-          seekTo(currentTimeMs + 5000);
+          seekBy(5000);
           return;
         }
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
-          seekTo(Math.max(0, currentTimeMs - 5000));
+          seekBy(-5000);
           return;
         }
         if (e.key.toLowerCase() === 'm') {
@@ -634,11 +670,11 @@ function Workbench() {
   }, [
     paletteOpen,
     settingsTab,
+    detailsTrack,
     nowPlayingOpen,
     activeTrack,
-    currentTimeMs,
     togglePlay,
-    seekTo,
+    seekBy,
     nextTrack,
     prevTrack,
     toggleMute,
@@ -671,19 +707,16 @@ function Workbench() {
     return out;
   }, [history, savedTracks]);
 
-  const loadTrackDossier = useCallback(
+  const requestedDossier = useRef<string | null>(null);
+  const inspectTrack = useCallback(
     async (
       track: CanonicalTrack,
-      opts: {
-        refresh?: boolean;
-        overrideEnrich?: 'all' | 'source-only';
-        openInspector?: boolean;
-      } = {},
+      refresh = false,
+      mode = enrichMode,
     ) => {
-      const mode = opts.overrideEnrich ?? enrichMode;
-      if (opts.openInspector) {
-        setInspectorOpen(true);
-      }
+      const key = `${track.canonicalId}:${mode}`;
+      if (!refresh && requestedDossier.current === key) return;
+      requestedDossier.current = key;
       setInspectedTrack(track);
       setDossier(null);
       setDossierError(null);
@@ -691,11 +724,7 @@ function Workbench() {
       const reqId = ++dossierReqIdRef.current;
 
       try {
-        const data = await api.getDossier(
-          track,
-          opts.refresh ?? false,
-          mode,
-        );
+        const data = await api.getDossier(track, refresh, mode);
         if (dossierReqIdRef.current !== reqId) return;
         setDossier(data);
         setInspectedTrack(data.track);
@@ -712,33 +741,15 @@ function Workbench() {
     [enrichMode, updateActiveTrack],
   );
 
-  const inspectTrack = useCallback(
-    async (
-      track: CanonicalTrack,
-      refresh = false,
-      overrideEnrich?: 'all' | 'source-only',
-    ) => {
-      await loadTrackDossier(track, {
-        refresh,
-        overrideEnrich,
-        openInspector: false,
-      });
-    },
-    [loadTrackDossier],
-  );
+  const focusTrack =
+    activeTab === 'discover' && sessionMode === 'chat' && !chatMessages.length && !chatLoading
+      ? activeTrack ?? recentTracks[0] ?? null
+      : null;
+  const visibleTrack = detailsTrack ?? (nowPlayingOpen ? activeTrack : focusTrack);
 
-  const openInspectorFromDock = useCallback(
-    async (track: CanonicalTrack) => {
-      if (inspectorOpen && inspectedTrack?.canonicalId === track.canonicalId) {
-        setInspectorOpen(false);
-        return;
-      }
-      await loadTrackDossier(track, {
-        openInspector: true,
-      });
-    },
-    [inspectorOpen, inspectedTrack?.canonicalId, loadTrackDossier],
-  );
+  useEffect(() => {
+    if (visibleTrack) void inspectTrack(visibleTrack);
+  }, [visibleTrack, inspectTrack, inspectedTrack?.canonicalId]);
 
   const loadRecommendations = useCallback(async (refresh = false) => {
     setRecommendLoading(true);
@@ -864,7 +875,7 @@ function Workbench() {
           const resolved = await api.resolveLink(trimmed, controller.signal);
           if (searchReqIdRef.current !== reqId) return;
           if (!resolved.ok || resolved.tracks.length === 0) {
-            setSearchError(resolved.error || '未能解析该链接');
+            setSearchError(resolved.error || tr('未能解析该链接'));
             return;
           }
           const synthetic: UnifiedSearchResponse = {
@@ -1140,15 +1151,15 @@ function Workbench() {
           if (res.action.type === 'play_now') {
             playTrack(res.tracks[0], undefined, res.tracks);
             void inspectTrack(res.tracks[0]);
-            actionNote = `正在播放《${res.tracks[0].title}》`;
+            actionNote = tr('正在播放《{0}》', res.tracks[0].title);
           } else if (res.action.type === 'play_next') {
             playNextTrack(res.tracks[0]);
-            actionNote = `下一首将播放《${res.tracks[0].title}》`;
+            actionNote = tr('下一首将播放《{0}》', res.tracks[0].title);
           } else if (res.action.type === 'add_to_queue') {
             for (const t of res.tracks) {
               enqueueTrack(t);
             }
-            actionNote = `已加入 ${res.tracks.length} 首到队列`;
+            actionNote = tr('已加入 {0} 首到队列', res.tracks.length);
           }
         }
 
@@ -1237,7 +1248,7 @@ function Workbench() {
 
   const handleSaveChatPlaylist = useCallback(
     async (messageId: string, name: string, tracks: CanonicalTrack[]) => {
-      const created = await api.createPlaylist(name, 'AI 推荐');
+      const created = await api.createPlaylist(name, tr('AI 推荐'));
       if (tracks.length > 0) {
         await api.addPlaylistItemsBatch(created.playlist.id, tracks);
       }
@@ -1281,12 +1292,14 @@ function Workbench() {
     setSearchResult(null);
     setSearchError(null);
     setQuery('');
+    setChatInput('');
     chatMessagesRef.current = [];
     setChatMessages([]);
     setChatError(null);
   };
 
   const handleSelectSession = (session: SearchSession) => {
+    if (session.id !== activeSessionId) setChatInput('');
     setSourceSelection(session.selection);
     setEnrichMode(session.enrichMode);
     setActiveSessionId(session.id);
@@ -1350,12 +1363,12 @@ function Workbench() {
         const prefix = `${first.path} (${first.reason})`;
         setScanMessage(
           res.scanned > 0
-            ? `已扫描 ${res.scanned} 首（新增/更新 ${res.addedOrUpdated}）· 目录不可访问: ${prefix}`
-            : `目录不可访问: ${prefix}`,
+            ? tr('已扫描 {0} 首（新增/更新 {1}）· 目录不可访问: {2}', res.scanned, res.addedOrUpdated, prefix)
+            : tr('目录不可访问: {0}', prefix),
         );
       } else {
         setScanMessage(
-          `已扫描 ${res.scanned} 首（新增/更新 ${res.addedOrUpdated}）`,
+          tr('已扫描 {0} 首（新增/更新 {1}）', res.scanned, res.addedOrUpdated),
         );
       }
       const locRes = await api.listLocalTracks();
@@ -1364,7 +1377,7 @@ function Workbench() {
       return res;
     } catch (err) {
       setScanMessage(
-        `扫描失败: ${err instanceof Error ? err.message : String(err)}`,
+        tr('扫描失败: {0}', err instanceof Error ? err.message : String(err)),
       );
       return null;
     } finally {
@@ -1442,8 +1455,60 @@ function Workbench() {
     setActiveTab('playlists');
   };
 
+  const openCloudPlaylist = (playlist: CloudPlaylistSummary | null) => {
+    setSelectedCloud(playlist);
+    setPlaylistMode('cloud');
+    setActiveTab('playlists');
+  };
+
+  function trackCardProps(track: CanonicalTrack): TrackCardProps {
+    const matches = inspectedTrack?.canonicalId === track.canonicalId;
+    return {
+      track,
+      dossier: matches ? dossier : null,
+      loading: !matches || dossierLoading,
+      error: matches ? dossierError : null,
+      onRefresh: () => void inspectTrack(track, true),
+      isSaved: savedIds.has(track.canonicalId),
+      onToggleSave: handleToggleSave,
+      onStartRadio: (seed) => {
+        setDetailsTrack(null);
+        handleStartRadioFromTrack(seed);
+      },
+    };
+  }
+
+  const sidebarSections: SidebarSectionsProps = {
+    playlistsOpen,
+    onTogglePlaylists: () => {
+      setPlaylistsOpen(!playlistsOpen);
+      if (!playlistsOpen && !cloudPlaylistsLoading) void loadCloudPlaylists(true);
+    },
+    playlists,
+    selectedPlaylistId:
+      activeTab === 'playlists' && playlistMode === 'local' ? selectedPlaylistId : null,
+    cloudData: cloudPlaylists,
+    cloudLoading: cloudPlaylistsLoading,
+    cloudError: cloudPlaylistsError,
+    onRetryCloud: () => void loadCloudPlaylists(true),
+    selectedCloud:
+      activeTab === 'playlists' && playlistMode === 'cloud' ? selectedCloud : null,
+    onOpenPlaylist: (id) => {
+      setSelectedPlaylistId(id);
+      setPlaylistMode('local');
+      setActiveTab('playlists');
+    },
+    onOpenCloudPlaylist: openCloudPlaylist,
+    onCreatePlaylist: handleCreatePlaylist,
+    sessions,
+    activeSessionId: activeTab === 'discover' || activeTab === 'hub' ? activeSessionId : null,
+    onSelectSession: handleSelectSession,
+    onDeleteSession: handleDeleteSession,
+  };
+
   return (
     <div
+      style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
       className={`m3-hark-sky h-dvh w-screen overflow-clip flex text-[var(--foreground)] ${
         skyWebglActive ? 'm3-sky-webgl-active' : ''
       }`}
@@ -1460,284 +1525,253 @@ function Workbench() {
         closeToTray={desktopPrefs.closeToTray}
       />
 
-      {/* Full-Height Hark Sky Sidebar (Wide Viewport Only; Compact Mode Uses Top "主页" Tab) */}
-      <Sidebar
-        open={sidebarOpen && !isCompactViewport}
-        width={sidebarWidth}
-        onToggleOpen={() => setSidebarOpen((v) => !v)}
-        onResizeWidth={setSidebarWidth}
-        onResetWidth={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)}
-        activeTab={activeTab}
-        librarySubTab={librarySubTab}
-        onSelectTab={(tab) => {
-          setActiveTab(tab);
-          if (tab === 'history') {
-            void api.listHistory(60).then((r) => setHistory(r.items));
-          }
-        }}
-        sessions={sessions}
-        activeSessionId={activeSessionId}
-        onNewSearch={handleNewSearch}
-        onRunSearch={(q) => void executeSearch(q, { existingSessionId: null })}
-        onSelectSession={handleSelectSession}
-        onDeleteSession={handleDeleteSession}
-        providers={providers}
-        savedCount={savedTracks.length}
-        localCount={localTracks.length}
-        playlists={playlists}
-        selectedPlaylistId={selectedPlaylistId}
-        playlistMode={playlistMode}
-        cloudPlaylistCount={cloudPlaylists?.playlists.length}
-        onOpenLibraryTab={(sub) => {
-          setLibrarySubTab(sub);
-          setActiveTab('library');
-        }}
-        onOpenPlaylist={(id) => {
-          setSelectedPlaylistId(id);
-          setPlaylistMode('local');
-          setActiveTab('playlists');
-        }}
-        onOpenCloudPlaylists={() => {
-          setPlaylistMode('cloud');
-          setActiveTab('playlists');
-        }}
-        onCreatePlaylist={handleCreatePlaylist}
-        onOpenSettings={(tab) => setSettingsTab(tab)}
-        theme={theme}
-        onToggleTheme={() =>
-          setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
-        }
-        onOpenPalette={() => setPaletteOpen(true)}
-      />
-
-      {/* Main Content Deck */}
-      <main className="relative z-10 flex-1 min-w-0 flex flex-col min-h-0 m3-canvas-pane">
-        <Suspense fallback={<div className="flex-1 min-h-0" />}>
-        {activeTab === 'hub' && (
-          <SidebarHubView
-            sessions={sessions}
-            activeSessionId={activeSessionId}
-            savedCount={savedTracks.length}
-            localCount={localTracks.length}
-            playlists={playlists}
-            cloudPlaylistCount={cloudPlaylists?.playlists.length}
-            inspectorOpen={inspectorOpen}
-            onToggleInspector={() => setInspectorOpen((v) => !v)}
-            onSelectTopMode={handleSelectTopMode}
-            onNewSearch={handleNewSearch}
-            onSelectSession={handleSelectSession}
-            onDeleteSession={handleDeleteSession}
-            onOpenRecommend={() => setActiveTab('recommend')}
-            onOpenLibraryTab={(sub) => {
-              setLibrarySubTab(sub);
-              setActiveTab('library');
-            }}
-            onOpenHistory={() => {
-              setActiveTab('history');
+      <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto]">
+        <Sidebar
+          open={sidebarOpen && !isCompactViewport}
+          onToggleOpen={() => setSidebarOpen((v) => !v)}
+          activeTab={activeTab}
+          librarySubTab={librarySubTab}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            if (tab === 'history') {
               void api.listHistory(60).then((r) => setHistory(r.items));
-            }}
-            onOpenPlaylist={(id) => {
-              setSelectedPlaylistId(id);
-              setPlaylistMode('local');
-              setActiveTab('playlists');
-            }}
-            onOpenCloudPlaylists={() => {
-              setPlaylistMode('cloud');
-              setActiveTab('playlists');
-            }}
-            onCreatePlaylist={handleCreatePlaylist}
-            onOpenSettings={(tab) => setSettingsTab(tab)}
-            theme={theme}
-            onToggleTheme={() =>
-              setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
             }
-            onOpenPalette={() => setPaletteOpen(true)}
-          />
-        )}
+          }}
+          sections={sidebarSections}
+          onNewSearch={handleNewSearch}
+          onRunSearch={(q) => void executeSearch(q, { existingSessionId: null })}
+          providers={providers}
+          onOpenLibraryTab={(sub) => {
+            setLibrarySubTab(sub);
+            setActiveTab('library');
+          }}
+        />
 
-        {activeTab === 'discover' && (
-          <SearchWorkspace
-            theme={theme}
-            compactMode={isCompactViewport}
-            onSelectTopMode={handleSelectTopMode}
-            sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            sessionMode={sessionMode}
-            onSessionModeChange={setSessionMode}
-            onNewSession={handleNewSearch}
-            query={query}
-            onQueryChange={setQuery}
-            onSearch={(q) => void executeSearch(q)}
-            loading={searchLoading}
-            loadingMore={searchLoadingMore}
-            pendingProviders={pendingSearchProviders}
-            onLoadMore={() => void handleLoadMoreSearch()}
-            onRetryProvider={(pid) => void handleRetrySearchProvider(pid)}
-            onRefreshSearch={() => {
-              if (searchResult?.query) {
-                void executeSearch(searchResult.query, { refresh: true });
-              }
-            }}
-            recentSessions={sessions}
-            onDeleteRecentSession={handleDeleteSession}
-            focusSearchTrigger={searchFocusTrigger}
-            onOpenRecommend={() => setActiveTab('recommend')}
-            error={searchError}
-            result={searchResult}
-            providers={providers}
-            sourceSelection={sourceSelection}
-            onSourceSelectionChange={handleUserSourceSelectionChange}
-            enrichMode={enrichMode}
-            onEnrichModeChange={setEnrichMode}
-            onOpenSettings={() => setSettingsTab('providers')}
-            onOpenAiSettings={() => setSettingsTab('ai')}
-            onOpenPalette={() => setPaletteOpen(true)}
-            aiConfig={aiConfig}
-            chatMessages={chatMessages}
-            chatLoading={chatLoading}
-            chatError={chatError}
-            chatThinkingLevel={chatThinkingLevel}
-            onChatThinkingLevelChange={setChatThinkingLevel}
-            includeNowPlayingContext={includeNowPlayingContext}
-            onToggleIncludeNowPlayingContext={() =>
-              setIncludeNowPlayingContext((v) => !v)
-            }
-            onSendChat={(text) => void handleSendChatMessage(text)}
-            onAbortChat={handleAbortChat}
-            onRetryLastChat={handleRetryLastChat}
-            onSaveChatPlaylist={handleSaveChatPlaylist}
-            onAskAiAboutQuery={(prompt) => void handleSendChatMessage(prompt)}
-            selectedTrackId={inspectedTrack?.canonicalId}
-            recentTracks={recentTracks}
-            onOpenNowPlaying={() => setNowPlayingOpen(true)}
-            onInspectTrack={(t) => void inspectTrack(t)}
-            inspectorOpen={inspectorOpen}
-            onToggleInspector={() => setInspectorOpen((v) => !v)}
-            savedIds={savedIds}
-            onToggleSave={(t) => void handleToggleSave(t)}
-            playlists={playlists}
-            onAddToPlaylist={(pid, t) => void handleAddToPlaylist(pid, t)}
-          />
-        )}
+        {/* Main Content Deck */}
+        <main className="relative col-start-2 z-10 flex-1 min-w-0 flex flex-col min-h-0 m3-canvas-pane">
+          <Suspense fallback={<div className="flex-1 min-h-0" />}>
+            {activeTab === 'hub' && (
+              <SidebarHubView
+                sections={sidebarSections}
+                onSelectTopMode={handleSelectTopMode}
+                onNewSearch={handleNewSearch}
+                onOpenRadio={() => setActiveTab('radio')}
+                onOpenRecommend={() => setActiveTab('recommend')}
+                onOpenLibraryTab={(sub) => {
+                  setLibrarySubTab(sub);
+                  setActiveTab('library');
+                }}
+                onOpenHistory={() => {
+                  setActiveTab('history');
+                  void api.listHistory(60).then((r) => setHistory(r.items));
+                }}
+                onOpenSettings={(tab) => setSettingsTab(tab)}
+                theme={theme}
+                onToggleTheme={() =>
+                  setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+                }
+                onOpenPalette={() => setPaletteOpen(true)}
+              />
+            )}
 
-        {activeTab === 'recommend' && (
-          <RecommendView
-            compactMode={isCompactViewport}
-            onSelectTopMode={handleSelectTopMode}
-            onOpenPalette={() => setPaletteOpen(true)}
-            sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            data={recommendations}
-            loading={recommendLoading}
-            error={recommendError}
-            playlists={playlists}
-            selectedTrackId={inspectedTrack?.canonicalId}
-            savedIds={savedIds}
-            inspectorOpen={inspectorOpen}
-            onToggleInspector={() => setInspectorOpen((v) => !v)}
-            onRefresh={() => void loadRecommendations(true)}
-            onToggleSave={(t) => void handleToggleSave(t)}
-            onAddToPlaylist={(pid, t) => void handleAddToPlaylist(pid, t)}
-            onInspectTrack={(t) => void inspectTrack(t)}
-          />
-        )}
+            {activeTab === 'discover' && (
+              <SearchWorkspace
+                theme={theme}
+                compactMode={isCompactViewport}
+                onSelectTopMode={handleSelectTopMode}
+                sidebarOpen={sidebarOpen}
+                onToggleSidebar={() => setSidebarOpen((v) => !v)}
+                sessionMode={sessionMode}
+                onSessionModeChange={setSessionMode}
+                onNewSession={handleNewSearch}
+                query={query}
+                onQueryChange={setQuery}
+                onSearch={(q) => void executeSearch(q)}
+                loading={searchLoading}
+                loadingMore={searchLoadingMore}
+                pendingProviders={pendingSearchProviders}
+                onLoadMore={() => void handleLoadMoreSearch()}
+                onRetryProvider={(pid) => void handleRetrySearchProvider(pid)}
+                onRefreshSearch={() => {
+                  if (searchResult?.query) {
+                    void executeSearch(searchResult.query, { refresh: true });
+                  }
+                }}
+                recentSessions={sessions}
+                onDeleteRecentSession={handleDeleteSession}
+                focusSearchTrigger={searchFocusTrigger}
+                onOpenRecommend={() => setActiveTab('recommend')}
+                error={searchError}
+                result={searchResult}
+                providers={providers}
+                sourceSelection={sourceSelection}
+                onSourceSelectionChange={handleUserSourceSelectionChange}
+                enrichMode={enrichMode}
+                onEnrichModeChange={setEnrichMode}
+                onOpenSettings={() => setSettingsTab('providers')}
+                onOpenAiSettings={() => setSettingsTab('ai')}
+                onOpenPalette={() => setPaletteOpen(true)}
+                aiConfig={aiConfig}
+                chatMessages={chatMessages}
+                chatInput={chatInput}
+                onChatInputChange={setChatInput}
+                includeNowPlayingContext={includeNowPlayingContext}
+                onToggleIncludeNowPlayingContext={() => setIncludeNowPlayingContext((v) => !v)}
+                chatLoading={chatLoading}
+                chatError={chatError}
+                chatThinkingLevel={chatThinkingLevel}
+                onChatThinkingLevelChange={setChatThinkingLevel}
+                onSendChat={(text) => void handleSendChatMessage(text)}
+                onAbortChat={handleAbortChat}
+                onRetryLastChat={handleRetryLastChat}
+                onSaveChatPlaylist={handleSaveChatPlaylist}
+                onAskAiAboutQuery={(prompt) => void handleSendChatMessage(prompt)}
+                selectedTrackId={inspectedTrack?.canonicalId}
+                focusCard={focusTrack && trackCardProps(focusTrack)}
+                onOpenDetails={setDetailsTrack}
+                recentTracks={recentTracks}
+                onOpenNowPlaying={() => setNowPlayingOpen(true)}
+                onInspectTrack={(t) => void inspectTrack(t)}
+                savedIds={savedIds}
+                onToggleSave={(t) => void handleToggleSave(t)}
+                playlists={playlists}
+                onAddToPlaylist={(pid, t) => void handleAddToPlaylist(pid, t)}
+              />
+            )}
 
-        {activeTab === 'library' && (
-          <LibraryView
-            compactMode={isCompactViewport}
-            onSelectTopMode={handleSelectTopMode}
-            onOpenPalette={() => setPaletteOpen(true)}
-            sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            subTab={librarySubTab}
-            onSubTabChange={setLibrarySubTab}
-            savedTracks={savedTracks}
-            localTracks={localTracks}
-            localVariants={localVariants}
-            playlists={playlists}
-            scanningLocal={scanningLocal}
-            scanMessage={scanMessage}
-            localFolders={localFolders}
-            selectedTrackId={inspectedTrack?.canonicalId}
-            savedIds={savedIds}
-            inspectorOpen={inspectorOpen}
-            onToggleInspector={() => setInspectorOpen((v) => !v)}
-            onScanLocal={() => {
-              void handleScanLocal();
-            }}
-            onPickLocalFolders={() => void handlePickLocalFolders()}
-            onOpenLocalSettings={() => setSettingsTab('providers')}
-            onRemoveSaved={(id) => {
-              void api.deleteSavedTrack(id).then(() => {
-                setSavedTracks((prev) =>
-                  prev.filter((x) => x.track.canonicalId !== id),
-                );
-              });
-            }}
-            onToggleSave={(t) => void handleToggleSave(t)}
-            onAddToPlaylist={(pid, t) => void handleAddToPlaylist(pid, t)}
-            onInspectTrack={(t) => void inspectTrack(t)}
-          />
-        )}
+            {activeTab === 'radio' && (
+              <RadioView
+                shortcutsEnabled={!detailsTrack && !paletteOpen && !nowPlayingOpen && settingsTab === null}
+                compactMode={isCompactViewport}
+                onSelectTopMode={handleSelectTopMode}
+                onOpenPalette={() => setPaletteOpen(true)}
+                sidebarOpen={sidebarOpen}
+                onToggleSidebar={() => setSidebarOpen((v) => !v)}
+                radioSource={radioSource}
+                onOpenRadioSettings={() => setSettingsTab('providers')}
+                savedIds={savedIds}
+                playlists={playlists}
+                onToggleSave={(t) => void handleToggleSave(t)}
+                onAddToPlaylist={(pid, t) => void handleAddToPlaylist(pid, t)}
+                onInspectTrack={setDetailsTrack}
+                incomingSeed={incomingRadioSeed}
+                onConsumeIncomingSeed={() => setIncomingRadioSeed(null)}
+              />
+            )}
 
-        {activeTab === 'playlists' && (
-          <PlaylistsView
-            compactMode={isCompactViewport}
-            onSelectTopMode={handleSelectTopMode}
-            onOpenPalette={() => setPaletteOpen(true)}
-            sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            mode={playlistMode}
-            onModeChange={setPlaylistMode}
-            playlists={playlists}
-            selectedPlaylistId={selectedPlaylistId}
-            cloudData={cloudPlaylists}
-            cloudLoading={cloudPlaylistsLoading}
-            cloudError={cloudPlaylistsError}
-            onRefreshCloud={() => void loadCloudPlaylists(true)}
-            selectedTrackId={inspectedTrack?.canonicalId}
-            savedIds={savedIds}
-            inspectorOpen={inspectorOpen}
-            onToggleInspector={() => setInspectorOpen((v) => !v)}
-            onCreatePlaylist={handleCreatePlaylist}
-            onDeletePlaylist={handleDeletePlaylist}
-            onAddToPlaylist={handleAddToPlaylist}
-            onRemoveItem={handleRemovePlaylistItem}
-            onImportPlaylist={handleImportPlaylist}
-            onToggleSave={(t) => void handleToggleSave(t)}
-            onInspectTrack={(t) => void inspectTrack(t)}
-          />
-        )}
+            {activeTab === 'recommend' && (
+              <RecommendView
+                compactMode={isCompactViewport}
+                onSelectTopMode={handleSelectTopMode}
+                onOpenPalette={() => setPaletteOpen(true)}
+                sidebarOpen={sidebarOpen}
+                onToggleSidebar={() => setSidebarOpen((v) => !v)}
+                data={recommendations}
+                loading={recommendLoading}
+                error={recommendError}
+                playlists={playlists}
+                selectedTrackId={inspectedTrack?.canonicalId}
+                savedIds={savedIds}
+                onRefresh={() => void loadRecommendations(true)}
+                onToggleSave={(t) => void handleToggleSave(t)}
+                onAddToPlaylist={(pid, t) => void handleAddToPlaylist(pid, t)}
+                onInspectTrack={(t) => void inspectTrack(t)}
+              />
+            )}
 
-        {activeTab === 'history' && (
-          <HistoryView
-            compactMode={isCompactViewport}
-            onSelectTopMode={handleSelectTopMode}
-            onOpenPalette={() => setPaletteOpen(true)}
-            sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            items={history}
-            playlists={playlists}
-            selectedTrackId={inspectedTrack?.canonicalId}
-            savedIds={savedIds}
-            inspectorOpen={inspectorOpen}
-            onToggleInspector={() => setInspectorOpen((v) => !v)}
-            onRefresh={() =>
-              void api.listHistory(60).then((r) => setHistory(r.items))
-            }
-            onToggleSave={(t) => void handleToggleSave(t)}
-            onAddToPlaylist={(pid, t) => void handleAddToPlaylist(pid, t)}
-            onInspectTrack={(t) => void inspectTrack(t)}
-          />
-        )}
-        </Suspense>
+            {activeTab === 'library' && (
+              <LibraryView
+                compactMode={isCompactViewport}
+                onSelectTopMode={handleSelectTopMode}
+                onOpenPalette={() => setPaletteOpen(true)}
+                sidebarOpen={sidebarOpen}
+                onToggleSidebar={() => setSidebarOpen((v) => !v)}
+                subTab={librarySubTab}
+                savedTracks={savedTracks}
+                localTracks={localTracks}
+                localVariants={localVariants}
+                playlists={playlists}
+                scanningLocal={scanningLocal}
+                scanMessage={scanMessage}
+                localFolders={localFolders}
+                selectedTrackId={inspectedTrack?.canonicalId}
+                savedIds={savedIds}
+                onScanLocal={() => {
+                  void handleScanLocal();
+                }}
+                onPickLocalFolders={() => void handlePickLocalFolders()}
+                onOpenLocalSettings={() => setSettingsTab('providers')}
+                onRemoveSaved={(id) => {
+                  void api.deleteSavedTrack(id).then(() => {
+                    setSavedTracks((prev) =>
+                      prev.filter((x) => x.track.canonicalId !== id),
+                    );
+                  });
+                }}
+                onToggleSave={(t) => void handleToggleSave(t)}
+                onAddToPlaylist={(pid, t) => void handleAddToPlaylist(pid, t)}
+                onInspectTrack={(t) => void inspectTrack(t)}
+              />
+            )}
+
+            {activeTab === 'playlists' && (
+              <PlaylistsView
+                compactMode={isCompactViewport}
+                onSelectTopMode={handleSelectTopMode}
+                onOpenPalette={() => setPaletteOpen(true)}
+                sidebarOpen={sidebarOpen}
+                onToggleSidebar={() => setSidebarOpen((v) => !v)}
+                mode={playlistMode}
+                selectedCloud={playlistMode === 'cloud' ? selectedCloud : null}
+                onSelectCloud={setSelectedCloud}
+                playlists={playlists}
+                selectedPlaylistId={selectedPlaylistId}
+                cloudData={cloudPlaylists}
+                cloudLoading={cloudPlaylistsLoading}
+                cloudError={cloudPlaylistsError}
+                onRefreshCloud={() => void loadCloudPlaylists(true)}
+                selectedTrackId={inspectedTrack?.canonicalId}
+                savedIds={savedIds}
+                onCreatePlaylist={handleCreatePlaylist}
+                onDeletePlaylist={handleDeletePlaylist}
+                onAddToPlaylist={handleAddToPlaylist}
+                onRemoveItem={handleRemovePlaylistItem}
+                onImportPlaylist={handleImportPlaylist}
+                onToggleSave={(t) => void handleToggleSave(t)}
+                onInspectTrack={(t) => void inspectTrack(t)}
+              />
+            )}
+
+            {activeTab === 'history' && (
+              <HistoryView
+                compactMode={isCompactViewport}
+                onSelectTopMode={handleSelectTopMode}
+                onOpenPalette={() => setPaletteOpen(true)}
+                sidebarOpen={sidebarOpen}
+                onToggleSidebar={() => setSidebarOpen((v) => !v)}
+                items={history}
+                playlists={playlists}
+                selectedTrackId={inspectedTrack?.canonicalId}
+                savedIds={savedIds}
+                onRefresh={() =>
+                  void api.listHistory(60).then((r) => setHistory(r.items))
+                }
+                onToggleSave={(t) => void handleToggleSave(t)}
+                onAddToPlaylist={(pid, t) => void handleAddToPlaylist(pid, t)}
+                onInspectTrack={(t) => void inspectTrack(t)}
+              />
+            )}
+          </Suspense>
+        </main>
 
         <PlayerDock
-          onInspectTrack={(t) => void openInspectorFromDock(t)}
-          onOpenLoginSettings={() => setSettingsTab('providers')}
+          showSettings={sidebarOpen && !isCompactViewport}
+          onOpenRadio={() => setActiveTab('radio')}
+          onInspectTrack={setDetailsTrack}
+          onOpenSettings={() => setSettingsTab('providers')}
           onOpenNowPlaying={() => setNowPlayingOpen(true)}
         />
-      </main>
+      </div>
 
       <Suspense fallback={null}>
         {nowPlayingOpen && (
@@ -1747,34 +1781,16 @@ function Workbench() {
             onClose={() => setNowPlayingOpen(false)}
             dossier={dossier}
             dossierLoading={dossierLoading}
-            onEnsureDossier={(t) =>
-              void loadTrackDossier(t, { openInspector: false })
-            }
             isSaved={activeTrack ? savedIds.has(activeTrack.canonicalId) : false}
             onToggleSave={(t) => void handleToggleSave(t)}
             onAskAi={handleAskAiFromOverlay}
           />
         )}
 
-        {/* Full-Height Flush Right Panel (Wide) OR Full-Screen Solid Opaque Sheet (Compact <= 960px) */}
-        {inspectorOpen && (
-          <DossierInspector
-            compactMode={isCompactViewport}
-            width={inspectorWidth}
-            onResizeWidth={setInspectorWidth}
-            onResetWidth={() => setInspectorWidth(DEFAULT_INSPECTOR_WIDTH)}
-            track={inspectedTrack}
-            dossier={dossier}
-            loading={dossierLoading}
-            error={dossierError}
-            onClose={() => setInspectorOpen(false)}
-            onRefresh={() => {
-              if (inspectedTrack) void inspectTrack(inspectedTrack, true);
-            }}
-            isSaved={
-              inspectedTrack ? savedIds.has(inspectedTrack.canonicalId) : false
-            }
-            onToggleSave={(t) => void handleToggleSave(t)}
+        {detailsTrack && (
+          <TrackDetailsDialog
+            {...trackCardProps(detailsTrack)}
+            onClose={() => setDetailsTrack(null)}
           />
         )}
 
@@ -1816,6 +1832,8 @@ function Workbench() {
               setAiConfig(next);
               setChatThinkingLevel(next.thinkingLevel);
             }}
+            radioSource={radioSource}
+            onChangeRadioSource={handleChangeRadioSource}
           />
         )}
 
@@ -1836,10 +1854,7 @@ function Workbench() {
               setSessionMode('chat');
             }}
             onSelectTab={setActiveTab}
-            onOpenCloudPlaylists={() => {
-              setPlaylistMode('cloud');
-              setActiveTab('playlists');
-            }}
+            onOpenCloudPlaylists={() => openCloudPlaylist(null)}
             onOpenLibraryTab={(sub) => {
               setLibrarySubTab(sub);
               setActiveTab('library');

@@ -114,6 +114,13 @@ export class M3Database {
         value_json TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS radio_dislikes (
+        canonical_id TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '',
+        artists_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+      );
     `);
   }
 
@@ -559,6 +566,39 @@ export class M3Database {
     return this.mapLocalTrack(row);
   }
 
+  listRandomLocalTracks(
+    limit = 20,
+    excludeIds?: Set<string>,
+  ): LocalTrackRecord[] {
+    const fetchCount = Math.min(Math.max(limit * 3, 40), 500);
+    const rows = this.db
+      .prepare('SELECT * FROM local_tracks ORDER BY RANDOM() LIMIT ?')
+      .all(fetchCount) as Array<{
+      id: string;
+      file_path: string;
+      title: string;
+      artists_json: string;
+      album: string | null;
+      duration_ms: number | null;
+      bitrate: number | null;
+      sample_rate: number | null;
+      codec: string | null;
+      has_cover: number;
+      lrc_path: string | null;
+      mtime_ms: number;
+    }>;
+
+    const mapped = rows.map((r) => this.mapLocalTrack(r));
+    if (!excludeIds || excludeIds.size === 0) {
+      return mapped.slice(0, limit);
+    }
+    const fresh = mapped.filter((r) => !excludeIds.has(r.id));
+    return (fresh.length >= limit ? fresh : [...fresh, ...mapped.filter((r) => excludeIds.has(r.id))]).slice(
+      0,
+      limit,
+    );
+  }
+
   listLocalTracks(query?: string, limit = 100): LocalTrackRecord[] {
     const trimmed = query?.trim();
     if (trimmed) {
@@ -718,5 +758,41 @@ export class M3Database {
            updated_at = excluded.updated_at`,
       )
       .run(key, JSON.stringify(value), now);
+  }
+
+  // --- Radio Dislikes ---
+  addRadioDislike(
+    canonicalId: string,
+    title = '',
+    artists: string[] = [],
+  ): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO radio_dislikes (canonical_id, title, artists_json, created_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(canonical_id) DO UPDATE SET
+           title = excluded.title,
+           artists_json = excluded.artists_json,
+           created_at = excluded.created_at`,
+      )
+      .run(canonicalId, title, JSON.stringify(artists), now);
+  }
+
+  removeRadioDislike(canonicalId: string): void {
+    this.db
+      .prepare('DELETE FROM radio_dislikes WHERE canonical_id = ?')
+      .run(canonicalId);
+  }
+
+  listRadioDislikeIds(): Set<string> {
+    const rows = this.db
+      .prepare('SELECT canonical_id FROM radio_dislikes')
+      .all() as Array<{ canonical_id: string }>;
+    return new Set(rows.map((r) => r.canonical_id));
+  }
+
+  clearRadioDislikes(): void {
+    this.db.prepare('DELETE FROM radio_dislikes').run();
   }
 }

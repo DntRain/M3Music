@@ -1,5 +1,6 @@
 import type { ProviderId, SourceVariant } from '@m3/shared';
 import { PROVIDER_UI_META } from '../lib/api';
+import { ProviderIcon } from './ProviderIcon';
 
 export function ProviderBadge({
   provider,
@@ -17,18 +18,26 @@ export function ProviderBadge({
     bg: 'transparent',
   };
 
+  // Icon-first badge: omit platform name text unless a custom non-platform label is explicitly passed
+  const showCustomLabel =
+    Boolean(label) && label !== meta.short && label !== meta.name;
+
   return (
     <span
       title={meta.name}
-      className={`inline-flex items-center gap-1.5 rounded bg-[var(--accent)] text-[var(--muted-foreground)] font-mono leading-none ${
-        compact ? 'px-1.5 py-[3px] text-[10px]' : 'px-2 py-1 text-[11px]'
+      aria-label={meta.name}
+      className={`inline-flex items-center justify-center gap-1 rounded-full bg-[var(--accent)] text-[var(--muted-foreground)] font-mono leading-none shrink-0 ${
+        showCustomLabel
+          ? compact
+            ? 'px-1.5 py-[3px] text-[10px]'
+            : 'px-2 py-1 text-[11px]'
+          : compact
+            ? 'w-5 h-5'
+            : 'w-6 h-6'
       }`}
     >
-      <span
-        className="w-[5px] h-[5px] rounded-full shrink-0"
-        style={{ backgroundColor: meta.color }}
-      />
-      <span>{label ?? meta.short}</span>
+      <ProviderIcon provider={provider} size={compact ? 12 : 14} />
+      {showCustomLabel && <span>{label}</span>}
     </span>
   );
 }
@@ -53,17 +62,9 @@ export function ProviderDots({
 
   return (
     <span className="inline-flex items-center gap-1 shrink-0">
-      {visible.map((pid) => {
-        const meta = PROVIDER_UI_META[pid];
-        return (
-          <span
-            key={pid}
-            title={meta?.name ?? pid}
-            className="w-1.5 h-1.5 rounded-full shrink-0"
-            style={{ backgroundColor: meta?.color ?? '#7c828f' }}
-          />
-        );
-      })}
+      {visible.map((pid) => (
+        <ProviderIcon key={pid} provider={pid} size={13} />
+      ))}
       {extra > 0 && (
         <span className="text-[10px] font-mono text-[var(--muted-foreground)] leading-none pl-0.5">
           +{extra}

@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useState } from 'react';
+import { tr, trackCount, useLanguage } from '../lib/i18n';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
+  ChevronLeft,
   Cloud,
   Download,
   ExternalLink,
@@ -8,7 +9,6 @@ import {
   ListMusic,
   Loader2,
   PanelLeft,
-  PanelRight,
   Play,
   Plus,
   RefreshCw,
@@ -21,13 +21,20 @@ import type {
   CloudPlaylistSummary,
   CloudPlaylistsResponse,
   Playlist,
-  ProviderId,
 } from '@m3/shared';
 import { usePlayer } from '../contexts/PlayerContext';
 import { api, PROVIDER_UI_META } from '../lib/api';
 import { CoverArt } from './CoverArt';
 import { HarkTopModeSwitcher, type TopCapsuleMode } from './SidebarHubView';
 import { TrackTable, type TrackTableRow } from './TrackTable';
+
+const toolbarAction =
+  'm3-hark-orb-btn no-drag size-11 @max-[720px]:size-8 @max-[400px]:size-7 rounded-full inline-flex shrink-0 items-center justify-center cursor-pointer disabled:opacity-40';
+
+const detailAction =
+  'size-11 @max-[460px]:size-9 @max-[220px]:size-7 rounded-full inline-flex shrink-0 items-center justify-center cursor-pointer disabled:opacity-40';
+const secondaryAction = `m3-hark-orb-btn ${detailAction}`;
+const actionGroup = 'flex flex-wrap items-center gap-2 @max-[220px]:gap-1';
 
 export function PlaylistsView({
   compactMode = false,
@@ -36,17 +43,16 @@ export function PlaylistsView({
   sidebarOpen,
   onToggleSidebar,
   mode,
-  onModeChange,
   playlists,
   selectedPlaylistId,
+  selectedCloud,
+  onSelectCloud,
   cloudData,
   cloudLoading,
   cloudError,
   onRefreshCloud,
   selectedTrackId,
   savedIds,
-  inspectorOpen,
-  onToggleInspector,
   onCreatePlaylist,
   onDeletePlaylist,
   onAddToPlaylist,
@@ -61,17 +67,16 @@ export function PlaylistsView({
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   mode: 'local' | 'cloud';
-  onModeChange: (mode: 'local' | 'cloud') => void;
   playlists: Playlist[];
   selectedPlaylistId: string;
+  selectedCloud: CloudPlaylistSummary | null;
+  onSelectCloud: (playlist: CloudPlaylistSummary | null) => void;
   cloudData: CloudPlaylistsResponse | null;
   cloudLoading: boolean;
   cloudError: string | null;
   onRefreshCloud: () => void;
   selectedTrackId?: string;
   savedIds: Set<string>;
-  inspectorOpen: boolean;
-  onToggleInspector: () => void;
   onCreatePlaylist: (name: string, description?: string) => Promise<void>;
   onDeletePlaylist: (id: string) => Promise<void>;
   onAddToPlaylist: (playlistId: string, track: CanonicalTrack) => Promise<void>;
@@ -84,9 +89,7 @@ export function PlaylistsView({
   const [newName, setNewName] = useState('');
 
   // Cloud playlist state
-  const [cloudFilter, setCloudFilter] = useState<'all' | ProviderId>('all');
-  const [selectedCloud, setSelectedCloud] =
-    useState<CloudPlaylistSummary | null>(null);
+  const detailRequest = useRef(0);
   const [cloudTracks, setCloudTracks] = useState<CanonicalTrack[]>([]);
   const [cloudPage, setCloudPage] = useState(1);
   const [cloudHasMore, setCloudHasMore] = useState(false);
@@ -100,51 +103,29 @@ export function PlaylistsView({
   const activePlaylist =
     playlists.find((p) => p.id === selectedPlaylistId) ?? playlists[0] ?? null;
 
+  const language = useLanguage();
   const localRows: TrackTableRow[] = useMemo(() => {
     if (!activePlaylist?.items) return [];
     return activePlaylist.items.map((item) => ({
       key: item.id,
       track: item.track,
       removeAction: {
-        title: '移除',
+        title: tr('移除'),
         onRemove: () => void onRemoveItem(activePlaylist.id, item.id),
       },
     }));
-  }, [activePlaylist, onRemoveItem]);
+  }, [activePlaylist, onRemoveItem, language]);
 
-  const cloudProviders = useMemo(() => {
-    if (!cloudData) return [];
-    const seen = new Set<ProviderId>();
-    const out: ProviderId[] = [];
-    for (const pl of cloudData.playlists) {
-      if (!seen.has(pl.provider)) {
-        seen.add(pl.provider);
-        out.push(pl.provider);
-      }
-    }
-    return out;
-  }, [cloudData]);
-
-  const effectiveCloudFilter =
-    cloudFilter === 'all' || cloudProviders.includes(cloudFilter)
-      ? cloudFilter
-      : 'all';
-
-  const visibleCloudPlaylists = useMemo(() => {
-    if (!cloudData) return [];
-    if (effectiveCloudFilter === 'all') return cloudData.playlists;
-    return cloudData.playlists.filter(
-      (pl) => pl.provider === effectiveCloudFilter,
-    );
-  }, [cloudData, effectiveCloudFilter]);
+  const cloudPlaylists = cloudData?.playlists ?? [];
 
   const loadCloudDetail = useCallback(
     async (
       summary: CloudPlaylistSummary,
       opts: { reset: boolean; page?: number; cursor?: string },
     ) => {
+      const request = ++detailRequest.current;
       if (opts.reset) {
-        setSelectedCloud(summary);
+        setCloudTracksLoadingMore(false);
         setCloudTracks([]);
         setCloudPage(1);
         setCloudHasMore(false);
@@ -167,6 +148,7 @@ export function PlaylistsView({
             title: summary.title,
           },
         );
+        if (request !== detailRequest.current) return;
         setCloudPage(res.page);
         setCloudHasMore(res.hasMore);
         setCloudNextCursor(res.nextCursor);
@@ -192,14 +174,27 @@ export function PlaylistsView({
           });
         }
       } catch (err) {
-        setCloudTracksError(err instanceof Error ? err.message : String(err));
+        if (request === detailRequest.current) {
+          setCloudTracksError(err instanceof Error ? err.message : String(err));
+        }
       } finally {
-        setCloudTracksLoading(false);
-        setCloudTracksLoadingMore(false);
+        if (request === detailRequest.current) {
+          setCloudTracksLoading(false);
+          setCloudTracksLoadingMore(false);
+        }
       }
     },
     [],
   );
+
+  useLayoutEffect(() => {
+    if (!selectedCloud) return;
+    void loadCloudDetail(selectedCloud, { reset: true });
+    return () => {
+      // Ignore late pages from a playlist the user has already left.
+      detailRequest.current++;
+    };
+  }, [selectedCloud, loadCloudDetail]);
 
   const cloudRows: TrackTableRow[] = useMemo(() => {
     if (!selectedCloud) return [];
@@ -262,26 +257,34 @@ export function PlaylistsView({
     }
   };
 
+  const importFileAction = (
+    <label
+      title={tr('导入')}
+      className={`${secondaryAction} focus-within:ring-2 focus-within:ring-current`}
+    >
+      <Upload size={16} />
+      <input
+        type="file"
+        accept=".json"
+        aria-label={tr('导入')}
+        onChange={handleImportFile}
+        className="sr-only"
+      />
+    </label>
+  );
+
   return (
     <div className="flex flex-col flex-1 min-h-0 bg-transparent">
       {/* Borderless T3 Topbar */}
       <header
-        style={
-          !inspectorOpen
-            ? {
-                paddingRight:
-                  'max(1.5rem, var(--workspace-native-controls-inset))',
-              }
-            : undefined
-        }
-        className="relative h-[var(--workspace-topbar-height)] pl-5 pr-6 lg:pr-8 flex items-center justify-between gap-3 shrink-0 drag-region"
+        className="relative m3-workspace-header m3-header-after-sidebar @container flex items-center justify-between gap-2 shrink-0 drag-region"
       >
-        <div className="flex items-center gap-2.5 min-w-0 text-[14px]">
+        <div className="flex items-center gap-2 min-w-0 text-[14px]">
           {!sidebarOpen && !compactMode && (
             <button
               type="button"
               onClick={onToggleSidebar}
-              title="展开侧栏 (⌘B)"
+              title={tr('展开侧栏 (⌘B)')}
               className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center cursor-pointer no-drag"
             >
               <PanelLeft size={16} strokeWidth={1.85} />
@@ -291,110 +294,24 @@ export function PlaylistsView({
             <button
               type="button"
               onClick={onOpenPalette}
-              title="全局搜索与命令 (⌘K)"
+              title={tr('全局搜索与命令 (⌘K)')}
               className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center cursor-pointer no-drag"
             >
               <Search size={16} strokeWidth={1.85} />
             </button>
           )}
 
-          {mode === 'cloud' && selectedCloud ? (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCloud(null);
-                  setCloudTracks([]);
-                  setCloudTracksError(null);
-                }}
-                className="h-11 px-4 rounded-full m3-hark-orb-btn flex items-center gap-1.5 text-[14px] font-medium cursor-pointer shrink-0 no-drag"
-              >
-                <ArrowLeft size={14} />
-                <span>云端</span>
-              </button>
-              {!compactMode && (
-                <>
-                  <span className="text-[var(--muted-foreground)]/50">/</span>
-                  <span className="font-medium text-[var(--foreground)] truncate">
-                    {selectedCloud.title}
-                  </span>
-                </>
-              )}
-            </>
-          ) : !compactMode ? (
-            <>
-              <div className="flex items-center rounded-full m3-hark-switcher p-[2px] shrink-0 no-drag">
-                <button
-                  type="button"
-                  onClick={() => onModeChange('local')}
-                  className={`h-[42px] px-5 rounded-full text-[15px] font-medium cursor-pointer m3-press transition-colors ${
-                    mode === 'local'
-                      ? 'm3-hark-tab-active'
-                      : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                  }`}
-                >
-                  本地
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onModeChange('cloud')}
-                  className={`h-[42px] px-5 rounded-full text-[15px] font-medium cursor-pointer m3-press transition-colors ${
-                    mode === 'cloud'
-                      ? 'm3-hark-tab-active'
-                      : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                  }`}
-                >
-                  云端
-                </button>
-              </div>
-
-              {mode === 'local' && activePlaylist && (
-                <>
-                  <span className="text-[var(--muted-foreground)]/50">/</span>
-                  <span className="font-medium text-[var(--foreground)] truncate">
-                    {activePlaylist.name}
-                  </span>
-                </>
-              )}
-
-              {mode === 'cloud' && cloudProviders.length > 1 && (
-                <div className="flex items-center gap-1 ml-1 overflow-x-auto no-drag">
-                  <button
-                    type="button"
-                    onClick={() => setCloudFilter('all')}
-                    className={`h-6 px-2 rounded-md text-[11px] shrink-0 cursor-pointer transition-colors ${
-                      effectiveCloudFilter === 'all'
-                        ? 'bg-[var(--accent)] text-[var(--foreground)] font-medium'
-                        : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]/60'
-                    }`}
-                  >
-                    全部
-                  </button>
-                  {cloudProviders.map((pid) => {
-                    const meta = PROVIDER_UI_META[pid];
-                    return (
-                      <button
-                        key={pid}
-                        type="button"
-                        onClick={() => setCloudFilter(pid)}
-                        className={`h-6 px-2 rounded-md text-[11px] shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                          effectiveCloudFilter === pid
-                            ? 'bg-[var(--accent)] text-[var(--foreground)] font-medium'
-                            : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]/60'
-                        }`}
-                      >
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: meta?.color ?? '#a3a3a3' }}
-                        />
-                        <span>{meta?.short ?? pid}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          ) : null}
+          {mode === 'cloud' && selectedCloud && (
+            <button
+              type="button"
+              onClick={() => onSelectCloud(null)}
+              title={tr('返回列表')}
+              aria-label={tr('返回列表')}
+              className={toolbarAction}
+            >
+              <ChevronLeft size={20} strokeWidth={1.85} aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         {compactMode && onSelectTopMode && (
@@ -405,144 +322,16 @@ export function PlaylistsView({
           />
         )}
 
-        <div className="flex items-center gap-0.5 shrink-0">
-          {mode === 'local' && activePlaylist && (
-            <>
-              <button
-                type="button"
-                disabled={localRows.length === 0}
-                onClick={() => {
-                  const list = localRows.map((r) => r.track);
-                  if (list.length > 0) playTrack(list[0], undefined, list);
-                }}
-                title="播放"
-                className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] disabled:opacity-35 cursor-pointer transition-colors"
-              >
-                <Play size={13} fill="currentColor" className="ml-0.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleExport(activePlaylist)}
-                title="导出"
-                className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer transition-colors"
-              >
-                <Download size={14} />
-              </button>
-              <button
-                type="button"
-                onClick={() => void onDeletePlaylist(activePlaylist.id)}
-                title="删除"
-                className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--muted-foreground)] hover:text-rose-400 hover:bg-[var(--accent)] cursor-pointer transition-colors"
-              >
-                <Trash2 size={14} />
-              </button>
-            </>
-          )}
-
-          {mode === 'local' && (
-            <label
-              title="导入"
-              className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer transition-colors"
-            >
-              <Upload size={14} />
-              <input
-                type="file"
-                accept=".json"
-                onChange={handleImportFile}
-                className="hidden"
-              />
-            </label>
-          )}
-
+        <div className="flex items-center gap-2 @max-[720px]:gap-1 shrink-0">
           {mode === 'cloud' && !selectedCloud && (
             <button
               type="button"
               onClick={onRefreshCloud}
               disabled={cloudLoading}
-              title="刷新"
-              className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] disabled:opacity-45 cursor-pointer transition-colors"
+              title={tr('刷新')}
+              className={toolbarAction}
             >
-              <RefreshCw
-                size={13}
-                className={cloudLoading ? 'animate-spin' : ''}
-              />
-            </button>
-          )}
-
-          {mode === 'cloud' && selectedCloud && (
-            <>
-              <button
-                type="button"
-                disabled={cloudTracks.length === 0}
-                onClick={() => {
-                  if (cloudTracks.length > 0) {
-                    playTrack(
-                      cloudTracks[0],
-                      selectedCloud.provider,
-                      cloudTracks,
-                    );
-                    onInspectTrack(cloudTracks[0]);
-                  }
-                }}
-                title="播放"
-                className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] disabled:opacity-35 cursor-pointer transition-colors"
-              >
-                <Play size={13} fill="currentColor" className="ml-0.5" />
-              </button>
-              <button
-                type="button"
-                disabled={cloudTracks.length === 0 || importingCloud}
-                onClick={() => void handleImportCloudToLocal()}
-                title="导入到本地歌单"
-                className="h-7 px-2 rounded-md text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] disabled:opacity-35 inline-flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                {importingCloud ? (
-                  <Loader2 size={12} className="animate-spin" />
-                ) : (
-                  <FolderPlus size={12} />
-                )}
-                <span>导入</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void loadCloudDetail(selectedCloud, { reset: true, page: 1 })
-                }
-                disabled={cloudTracksLoading}
-                title="刷新"
-                className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] disabled:opacity-45 cursor-pointer transition-colors"
-              >
-                <RefreshCw
-                  size={13}
-                  className={cloudTracksLoading ? 'animate-spin' : ''}
-                />
-              </button>
-              {selectedCloud.externalUrl && (
-                <a
-                  href={selectedCloud.externalUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  title="原平台打开"
-                  className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] transition-colors"
-                >
-                  <ExternalLink size={13} />
-                </a>
-              )}
-            </>
-          )}
-
-          {!compactMode && (
-            <button
-              type="button"
-              onClick={onToggleInspector}
-              title={inspectorOpen ? '收起详情' : '展开详情'}
-              className={`h-11 w-11 rounded-full flex items-center justify-center cursor-pointer no-drag ${
-                inspectorOpen
-                  ? 'm3-hark-orb-btn m3-hark-orb-btn-active'
-                  : 'm3-hark-orb-btn'
-              }`}
-            >
-              <PanelRight size={15.5} strokeWidth={1.85} />
+              <RefreshCw size={16} className={cloudLoading ? 'animate-spin' : ''} />
             </button>
           )}
         </div>
@@ -550,7 +339,7 @@ export function PlaylistsView({
 
       {/* Main Content */}
       <div className="flex-1 overflow-y-auto px-6 lg:px-8 py-3">
-        <div className="max-w-[var(--workspace-content-max-width)] mx-auto h-full">
+        <div className="@container max-w-[var(--workspace-content-max-width)] mx-auto h-full">
           {mode === 'local' ? (
             !activePlaylist ? (
               <div className="h-full flex flex-col items-center justify-center py-20">
@@ -560,7 +349,7 @@ export function PlaylistsView({
                     className="mx-auto text-[var(--muted-foreground)] opacity-35"
                   />
                   <div className="text-xs text-[var(--muted-foreground)]">
-                    暂无歌单
+                    {tr('暂无歌单')}
                   </div>
                   <form
                     onSubmit={async (e) => {
@@ -575,8 +364,8 @@ export function PlaylistsView({
                       type="text"
                       value={newName}
                       onChange={(e) => setNewName(e.target.value)}
-                      placeholder="歌单名..."
-                      className="flex-1 h-8 px-3 rounded-lg bg-[var(--card)] border border-[var(--border)] focus:border-[var(--primary)] focus:outline-none text-xs"
+                      placeholder={tr('歌单名...')}
+                      className="min-w-0 flex-1 h-8 px-3 rounded-lg bg-[var(--card)] border border-[var(--border)] focus:border-[var(--primary)] focus:outline-none text-xs"
                     />
                     <button
                       type="submit"
@@ -584,15 +373,16 @@ export function PlaylistsView({
                       className="h-8 px-3 rounded-lg bg-[var(--foreground)] text-[var(--background)] disabled:opacity-35 text-xs font-medium flex items-center gap-1 cursor-pointer"
                     >
                       <Plus size={12} />
-                      <span>创建</span>
+                      <span>{tr('创建')}</span>
                     </button>
+                    {importFileAction}
                   </form>
                 </div>
               </div>
             ) : (
               <div className="pb-8">
                 <div className="flex flex-wrap items-center justify-between gap-4 pb-5 mb-4 border-b border-[var(--border)]">
-                  <div className="flex items-center gap-4 min-w-0">
+                  <div className="flex flex-1 basis-52 items-center gap-4 min-w-0">
                     <CoverArt
                       src={localRows[0]?.track.coverUrl}
                       alt={activePlaylist.name}
@@ -605,7 +395,7 @@ export function PlaylistsView({
                       </h1>
                       <div className="text-xs text-[var(--muted-foreground)] mt-1 flex items-center gap-2">
                         <span className="font-mono">
-                          {localRows.length} 首
+                          {trackCount(localRows.length)}
                         </span>
                         {activePlaylist.description && (
                           <span className="truncate">
@@ -616,7 +406,7 @@ export function PlaylistsView({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className={actionGroup}>
                     <button
                       type="button"
                       disabled={localRows.length === 0}
@@ -624,25 +414,37 @@ export function PlaylistsView({
                         const list = localRows.map((r) => r.track);
                         if (list.length > 0) playTrack(list[0], undefined, list);
                       }}
-                      className="h-8.5 px-4 rounded-full m3-hark-cta text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-35 cursor-pointer"
+                      title={tr('播放')}
+                      aria-label={tr('播放')}
+                      className={`m3-hark-cta ${detailAction}`}
                     >
-                      <Play size={12} fill="currentColor" className="ml-0.5" />
-                      <span>播放</span>
+                      <Play size={14} fill="currentColor" className="ml-0.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => handleExport(activePlaylist)}
-                      className="h-8.5 px-3.5 rounded-full m3-hark-action-btn text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                      title={tr('导出')}
+                      aria-label={tr('导出')}
+                      className={secondaryAction}
                     >
-                      <Download size={12} />
-                      <span>导出</span>
+                      <Download size={16} />
+                    </button>
+                    {importFileAction}
+                    <button
+                      type="button"
+                      onClick={() => void onDeletePlaylist(activePlaylist.id)}
+                      title={tr('删除')}
+                      aria-label={tr('删除')}
+                      className={`${secondaryAction} hover:text-rose-400!`}
+                    >
+                      <Trash2 size={16} />
                     </button>
                   </div>
                 </div>
 
                 {localRows.length === 0 ? (
                   <div className="m3-hark-panel rounded-[24px] flex flex-col items-center justify-center text-xs text-[var(--muted-foreground)] py-20">
-                    空歌单
+                    {tr('空歌单')}
                   </div>
                 ) : (
                   <div className="m3-hark-panel rounded-[24px] p-2">
@@ -664,7 +466,7 @@ export function PlaylistsView({
                 const cloudMeta = PROVIDER_UI_META[selectedCloud.provider];
                 return (
                   <div className="flex flex-wrap items-center justify-between gap-4 pb-5 mb-4 border-b border-[var(--border)]">
-                    <div className="flex items-center gap-4 min-w-0">
+                    <div className="flex flex-1 basis-52 items-center gap-4 min-w-0">
                       <CoverArt
                         src={
                           selectedCloud.coverUrl || cloudTracks[0]?.coverUrl
@@ -687,14 +489,14 @@ export function PlaylistsView({
                           <span>{cloudMeta?.name ?? selectedCloud.provider}</span>
                           {cloudTotalCount !== undefined && (
                             <span className="font-mono">
-                              · {cloudTotalCount} 首
+                              · {trackCount(cloudTotalCount)}
                             </span>
                           )}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className={actionGroup}>
                       <button
                         type="button"
                         disabled={cloudTracks.length === 0}
@@ -708,24 +510,53 @@ export function PlaylistsView({
                             onInspectTrack(cloudTracks[0]);
                           }
                         }}
-                        className="h-8.5 px-4 rounded-full m3-hark-cta text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-35 cursor-pointer"
+                        title={tr('播放')}
+                        aria-label={tr('播放')}
+                        className={`m3-hark-cta ${detailAction}`}
                       >
-                        <Play size={12} fill="currentColor" className="ml-0.5" />
-                        <span>播放</span>
+                        <Play size={14} fill="currentColor" className="ml-0.5" />
                       </button>
                       <button
                         type="button"
                         disabled={cloudTracks.length === 0 || importingCloud}
                         onClick={() => void handleImportCloudToLocal()}
-                        className="h-8.5 px-3.5 rounded-full m3-hark-action-btn text-xs disabled:opacity-35 inline-flex items-center gap-1.5 cursor-pointer"
+                        title={tr('导入到本地歌单')}
+                        aria-label={tr('导入到本地歌单')}
+                        className={secondaryAction}
                       >
                         {importingCloud ? (
-                          <Loader2 size={12} className="animate-spin" />
+                          <Loader2 size={16} className="animate-spin" />
                         ) : (
-                          <FolderPlus size={12} />
+                          <FolderPlus size={16} />
                         )}
-                        <span>导入</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void loadCloudDetail(selectedCloud, { reset: true, page: 1 })
+                        }
+                        disabled={cloudTracksLoading}
+                        title={tr('刷新')}
+                        aria-label={tr('刷新')}
+                        className={secondaryAction}
+                      >
+                        <RefreshCw
+                          size={16}
+                          className={cloudTracksLoading ? 'animate-spin' : ''}
+                        />
+                      </button>
+                      {selectedCloud.externalUrl && (
+                        <a
+                          href={selectedCloud.externalUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={tr('原平台打开')}
+                          aria-label={tr('原平台打开')}
+                          className={secondaryAction}
+                        >
+                          <ExternalLink size={16} />
+                        </a>
+                      )}
                     </div>
                   </div>
                 );
@@ -740,11 +571,11 @@ export function PlaylistsView({
               {cloudTracksLoading && cloudTracks.length === 0 ? (
                 <div className="flex items-center justify-center py-24 gap-2 text-xs text-[var(--muted-foreground)]">
                   <Loader2 size={14} className="animate-spin" />
-                  <span>加载中...</span>
+                  <span>{tr('加载中...')}</span>
                 </div>
               ) : cloudRows.length === 0 ? (
                 <div className="m3-hark-panel rounded-[24px] text-center py-20 text-xs text-[var(--muted-foreground)]">
-                  空歌单
+                  {tr('空歌单')}
                 </div>
               ) : (
                 <>
@@ -773,13 +604,13 @@ export function PlaylistsView({
                             cursor: cloudNextCursor,
                           })
                         }
-                        className="h-7 px-3 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--accent)] text-xs text-[var(--foreground)] disabled:opacity-45 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        className="h-7 px-3 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--accent)] text-xs text-[var(--foreground)] disabled:opacity-45 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                       >
                         {cloudTracksLoadingMore && (
                           <Loader2 size={11} className="animate-spin" />
                         )}
                         <span>
-                          {cloudTracksLoadingMore ? '加载中...' : '加载更多'}
+                          {cloudTracksLoadingMore ? tr('加载中...') : tr('加载更多')}
                         </span>
                       </button>
                     </div>
@@ -798,24 +629,22 @@ export function PlaylistsView({
               {!cloudData && cloudLoading ? (
                 <div className="flex items-center justify-center py-24 gap-2 text-xs text-[var(--muted-foreground)]">
                   <Loader2 size={14} className="animate-spin" />
-                  <span>加载中...</span>
+                  <span>{tr('加载中...')}</span>
                 </div>
-              ) : visibleCloudPlaylists.length === 0 ? (
+              ) : cloudPlaylists.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center py-24 gap-2 text-xs text-[var(--muted-foreground)]">
                   <Cloud size={18} className="opacity-35" />
-                  <span>暂无云端歌单</span>
+                  <span>{tr('暂无云端歌单')}</span>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-5 pt-2 pb-10">
-                  {visibleCloudPlaylists.map((pl) => {
+                  {cloudPlaylists.map((pl) => {
                     const meta = PROVIDER_UI_META[pl.provider];
                     return (
                       <button
                         key={`${pl.provider}_${pl.id}`}
                         type="button"
-                        onClick={() =>
-                          void loadCloudDetail(pl, { reset: true, page: 1 })
-                        }
+                        onClick={() => onSelectCloud(pl)}
                         className="group text-left cursor-pointer focus:outline-none"
                       >
                         <div className="relative aspect-square w-full rounded-xl overflow-hidden m3-cover">
@@ -843,7 +672,7 @@ export function PlaylistsView({
                           <span>{meta?.name ?? pl.provider}</span>
                           {pl.trackCount !== undefined ? (
                             <span className="font-mono opacity-85">
-                              · {pl.trackCount} 首
+                              · {trackCount(pl.trackCount)}
                             </span>
                           ) : pl.subtitle ? (
                             <span className="truncate opacity-85">

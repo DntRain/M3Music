@@ -212,17 +212,21 @@ export function detectTrackVersion(
 ): TrackVersionTag | undefined {
   const rawTitle = stripHtmlTags(title).trim();
   if (
-    /\b(?:instrumental|inst\.?|karaoke|off[\s-]*vocal|minus[\s-]*one)\b|伴奏|纯音乐版|消音版?/i.test(
+    /\b(?:instrumental|inst\.?|karaoke|off[\s-]*vocal|minus[\s-]*one)\b|伴奏|纯音乐版?|消音版?/i.test(
       rawTitle,
     )
   ) {
     return 'instrumental';
   }
-  if (/\b(?:cover|tribute)\b|翻唱/i.test(rawTitle)) {
+  if (
+    /\b(?:cover|tribute)\b|翻唱|翻弹|吉他弹唱|弹唱版?|ai翻唱|ai\s*cover/i.test(
+      rawTitle,
+    )
+  ) {
     return 'cover';
   }
   if (
-    /\b(?:remix|bootleg|mashup|club\s+mix|dj\s+ver(?:sion)?|sped\s*up|slowed(?:\s*\+\s*reverb)?|nightcore)\b|混音版?|电音版|DJ版/i.test(
+    /\b(?:remix|bootleg|mashup|club\s+mix|dj\s+ver(?:sion)?|sped\s*up|slowed(?:\s*\+\s*reverb)?|nightcore)\b|混音版?|电音版|DJ版|降调|升调|变速|0\.8x|1\.2x|8d|3d环绕/i.test(
       rawTitle,
     )
   ) {
@@ -263,6 +267,160 @@ export function detectTrackVersion(
   }
 
   return undefined;
+}
+
+const COMPILATION_OR_NON_SONG_RE =
+  /合集|串烧|联唱|精选集|歌单|盘点|排行榜|\btop\s*\d+\b|\d+\s*首|\b(?:medley|mashup|compilation|mixtape|playlist|full\s+album|reaction|tutorial|lesson|guitar\s+tab|piano\s+tutorial|1\s*hour|loop\s*ver(?:sion)?)\b|全专|乐评|解析|声乐教学|教学|教程|指弹谱|吉他谱|钢琴谱|简谱|架子鼓谱|鬼畜|二创|踩点|混剪|\b(?:amv|mad)\b|循环版|1小时|一小时|ai版|ai歌手/i;
+
+export function isCompilationOrNonSongTitle(title: string): boolean {
+  return COMPILATION_OR_NON_SONG_RE.test(stripHtmlTags(title));
+}
+
+function isAsciiAlphaNum(ch: string | undefined): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122)
+  );
+}
+
+/**
+ * Substring match that enforces word boundaries on ASCII edges so "love" never
+ * matches "lover", "run" never matches "runaway", and "star" never matches "starboy".
+ */
+export function containsAtBoundary(haystack: string, needle: string): boolean {
+  if (!haystack || !needle) return false;
+  const needleStartsAscii = isAsciiAlphaNum(needle[0]);
+  const needleEndsAscii = isAsciiAlphaNum(needle[needle.length - 1]);
+  let from = 0;
+  while (from <= haystack.length - needle.length) {
+    const idx = haystack.indexOf(needle, from);
+    if (idx === -1) return false;
+    const prevOk = !needleStartsAscii || !isAsciiAlphaNum(haystack[idx - 1]);
+    const nextOk =
+      !needleEndsAscii || !isAsciiAlphaNum(haystack[idx + needle.length]);
+    if (prevOk && nextOk) return true;
+    from = idx + 1;
+  }
+  return false;
+}
+
+/**
+ * Strips known normalized artist names from a normalized title (useful for
+ * video upload titles like "周杰伦 七里香" -> "七里香").
+ */
+export function stripArtistsFromTitle(
+  normTitle: string,
+  normArtists: string[],
+): string {
+  if (!normTitle || normArtists.length === 0) return normTitle;
+  let result = normTitle;
+  for (const art of normArtists) {
+    if (art.length < 2) continue;
+    if (!containsAtBoundary(result, art)) continue;
+    const escaped = art.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(
+      `${isAsciiAlphaNum(art[0]) ? '(?<![a-z0-9])' : ''}${escaped}${
+        isAsciiAlphaNum(art[art.length - 1]) ? '(?![a-z0-9])' : ''
+      }`,
+      'g',
+    );
+    const candidate = result.replace(re, ' ').replace(/\s+/g, ' ').trim();
+    // Never erase the entire title (e.g. self-titled track where title === artist)
+    if (candidate.length >= 1) {
+      result = candidate;
+    }
+  }
+  return result;
+}
+
+const ARTIST_ALIAS_GROUPS: string[][] = [
+  ['周杰伦', 'jay chou'],
+  ['陈奕迅', 'eason chan'],
+  ['林俊杰', 'jj lin'],
+  ['邓紫棋', 'g e m', 'gem'],
+  ['王菲', 'faye wong'],
+  ['张学友', 'jacky cheung'],
+  ['刘德华', 'andy lau'],
+  ['张国荣', 'leslie cheung'],
+  ['五月天', 'mayday'],
+  ['陶喆', 'david tao'],
+  ['王力宏', 'leehom wang', 'wang leehom'],
+  ['蔡依林', 'jolin tsai'],
+  ['孙燕姿', 'stefanie sun'],
+  ['梁静茹', 'fish leong'],
+  ['薛之谦', 'joker xue'],
+  ['毛不易', 'mao buyi'],
+  ['李荣浩', 'ronghao li'],
+  ['周深', 'zhou shen', 'charlie zhou'],
+  ['林忆莲', 'sandy lam'],
+  ['莫文蔚', 'karen mok'],
+  ['张惠妹', 'a mei', 'amei'],
+  ['田馥甄', 'hebe tien', 'hebe'],
+  ['苏打绿', 'sodagreen'],
+  ['告五人', 'accusefive'],
+  ['草东没有派对', 'no party for cao dong'],
+  ['落日飞车', 'sunset rollercoaster'],
+  ['方大同', 'khalil fong'],
+  ['魏如萱', 'waa wei'],
+  ['许嵩', 'vae'],
+  ['汪苏泷', 'silence wang'],
+  ['米津玄师', 'kenshi yonezu'],
+  ['宇多田光', 'hikaru utada', 'utada hikaru'],
+  ['坂本龙一', 'ryuichi sakamoto'],
+  ['久石让', 'joe hisaishi'],
+  ['滨崎步', 'ayumi hamasaki'],
+  ['中岛美嘉', 'mika nakashima'],
+  ['藤井风', 'fujii kaze'],
+  ['椎名林檎', 'sheena ringo', 'shiina ringo'],
+  ['泰勒斯威夫特', 'taylor swift'],
+  ['比莉艾利什', 'billie eilish'],
+  ['阿黛尔', 'adele'],
+  ['艾德希兰', 'ed sheeran'],
+  ['防弹少年团', 'bts'],
+  ['权志龙', 'g dragon'],
+];
+
+const ARTIST_ALIAS_MAP = new Map<string, Set<string>>();
+for (const group of ARTIST_ALIAS_GROUPS) {
+  const normGroup = group.map((g) => normalizeTrackText(g)).filter(Boolean);
+  const set = new Set(normGroup);
+  for (const name of normGroup) {
+    ARTIST_ALIAS_MAP.set(name, set);
+  }
+}
+
+export function artistsNamesMatch(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const aliasesA = ARTIST_ALIAS_MAP.get(a);
+  if (aliasesA && aliasesA.has(b)) return true;
+  const minLen = Math.min(a.length, b.length);
+  const maxLen = Math.max(a.length, b.length);
+  if (minLen < 2) return false;
+  if (minLen / maxLen < 0.5) return false;
+  return containsAtBoundary(a, b) || containsAtBoundary(b, a);
+}
+
+export function artistAppearsInText(
+  normArtists: string[],
+  normText: string,
+): boolean {
+  if (!normText || normArtists.length === 0) return false;
+  for (const art of normArtists) {
+    if (art.length >= 2 && containsAtBoundary(normText, art)) return true;
+    const aliases = ARTIST_ALIAS_MAP.get(art);
+    if (aliases) {
+      for (const alias of aliases) {
+        if (alias.length >= 2 && containsAtBoundary(normText, alias)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 export function tokenizeSearchQuery(query: string): string[] {
@@ -506,6 +664,34 @@ export interface MatchableTrack {
   versionTag?: TrackVersionTag;
 }
 
+const HARMLESS_MEDIA_NOISE_RE =
+  /\b(?:official\s+lyric\s+video|lyric\s+video|lyrics?|official\s+mv|official|hq|hd|uhd|flac|lossless|hi[\s-]*res|full\s+ver(?:sion)?|original)\b|官方版|官方mv|正式版|完整版|高清版?|无损音质|无损版?|高音质|纯享版?|动态歌词|歌词版?|带歌词|原唱|原版|超清|蓝光|4k修复/gi;
+
+/**
+ * Normalizes a title specifically for cross-source equivalence checks:
+ * strips harmless video/quality/lyric tags (e.g. "官方版", "动态歌词", "高清无损")
+ * and known artist prefixes/suffixes so "【周杰伦】七里香 高清无损动态歌词" -> "七里香".
+ */
+export function normalizeTitleForMatch(
+  rawTitle: string,
+  knownNormArtists: string[] = [],
+): string {
+  const withoutNoise = toSimplifiedQuick(stripHtmlTags(rawTitle))
+    .normalize('NFKC')
+    .replace(HARMLESS_MEDIA_NOISE_RE, ' ');
+  const norm = normalizeTrackText(withoutNoise) || normalizeTrackText(rawTitle);
+  return stripArtistsFromTitle(norm, knownNormArtists) || norm;
+}
+
+export function normalizeRawTextForArtistLookup(raw: string): string {
+  return toSimplifiedQuick(stripHtmlTags(raw))
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[【】\[\]《》「」『』·•・\-–—_:：/\\|"'`~!?！？.,，。()（）]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function tracksMatch(a: MatchableTrack, b: MatchableTrack): boolean {
   if (a.isrc && b.isrc && a.isrc.toUpperCase() === b.isrc.toUpperCase()) {
     return true;
@@ -517,25 +703,34 @@ export function tracksMatch(a: MatchableTrack, b: MatchableTrack): boolean {
     return false;
   }
 
+  // Never merge a single song with a medley/compilation/tutorial/reaction/AI edit
+  if (
+    isCompilationOrNonSongTitle(a.title) !==
+    isCompilationOrNonSongTitle(b.title)
+  ) {
+    return false;
+  }
+
   const titleA = normalizeTrackText(a.title);
   const titleB = normalizeTrackText(b.title);
   if (!titleA || !titleB) return false;
 
   const artistsA = normalizeArtistList(a.artists);
   const artistsB = normalizeArtistList(b.artists);
+  const allArtists = Array.from(new Set([...artistsA, ...artistsB]));
 
-  let titleMatches = titleA === titleB;
-  if (!titleMatches && titleA.length >= 2 && titleB.length >= 2) {
-    const contains = titleA.includes(titleB) || titleB.includes(titleA);
+  const cleanTitleA = normalizeTitleForMatch(a.title, allArtists) || titleA;
+  const cleanTitleB = normalizeTitleForMatch(b.title, allArtists) || titleB;
+
+  let titleMatches = titleA === titleB || cleanTitleA === cleanTitleB;
+  if (!titleMatches && cleanTitleA.length >= 2 && cleanTitleB.length >= 2) {
+    const contains =
+      containsAtBoundary(cleanTitleA, cleanTitleB) ||
+      containsAtBoundary(cleanTitleB, cleanTitleA);
     if (contains) {
-      const minLen = Math.min(titleA.length, titleB.length);
-      const maxLen = Math.max(titleA.length, titleB.length);
-      const longer = titleA.length >= titleB.length ? titleA : titleB;
-      const otherArtists = titleA.length >= titleB.length ? artistsB : artistsA;
-      const artistInLonger = otherArtists.some(
-        (art) => art.length >= 2 && longer.includes(art),
-      );
-      if (minLen / maxLen >= 0.55 || artistInLonger) {
+      const minLen = Math.min(cleanTitleA.length, cleanTitleB.length);
+      const maxLen = Math.max(cleanTitleA.length, cleanTitleB.length);
+      if (minLen / maxLen >= 0.72) {
         titleMatches = true;
       }
     }
@@ -552,25 +747,25 @@ export function tracksMatch(a: MatchableTrack, b: MatchableTrack): boolean {
   }
 
   if (artistsA.length === 0 || artistsB.length === 0) {
-    return titleA === titleB;
+    return titleA === titleB || cleanTitleA === cleanTitleB;
   }
 
   for (const aa of artistsA) {
     for (const bb of artistsB) {
-      if (aa === bb || aa.includes(bb) || bb.includes(aa)) {
+      if (artistsNamesMatch(aa, bb)) {
         return true;
       }
     }
   }
 
-  // Fallback for video titles like "周杰伦《七里香》..." where uploader != artist
-  const titleBlobA = normalizeTrackText(`${a.title} ${a.artists.join(' ')}`);
-  const titleBlobB = normalizeTrackText(`${b.title} ${b.artists.join(' ')}`);
-  const artistHitInBlob =
-    artistsA.some((aa) => aa.length >= 2 && titleBlobB.includes(aa)) ||
-    artistsB.some((bb) => bb.length >= 2 && titleBlobA.includes(bb));
+  // Fallback for video titles like "【周杰伦】七里香" where uploader != singer
+  const rawTitleA = normalizeRawTextForArtistLookup(a.title);
+  const rawTitleB = normalizeRawTextForArtistLookup(b.title);
+  const artistHitInTitle =
+    artistAppearsInText(artistsA, rawTitleB) ||
+    artistAppearsInText(artistsB, rawTitleA);
 
-  return artistHitInBlob;
+  return artistHitInTitle;
 }
 
 export const PLAYBACK_PRIORITY: ProviderId[] = [

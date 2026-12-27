@@ -10,6 +10,8 @@ import {
   DEFAULT_USER_AGENT,
   type MusicProvider,
   type ProviderCloudPlaylistTracksResult,
+  type ProviderRadioFeedResult,
+  type ProviderRadioOptions,
   type ProviderRecommendationShelf,
   type ProviderRuntimeContext,
   type ProviderSearchOptions,
@@ -561,6 +563,208 @@ export const bilibiliProvider: MusicProvider = {
     return items.length > 0
       ? [{ id: 'bili_music_rank', title: 'Bilibili 音乐榜', items }]
       : [];
+  },
+
+  async getRadioFeed(
+    ctx: ProviderRuntimeContext,
+    opts: ProviderRadioOptions,
+  ): Promise<ProviderRadioFeedResult> {
+    const userCookie = getBiliCookie(ctx.config);
+    const b3 = await getBuvid3(false, ctx.signal);
+    const headers = {
+      'User-Agent': DEFAULT_USER_AGENT,
+      Referer: 'https://www.bilibili.com/',
+      Cookie: combineBiliCookie(userCookie, b3),
+    };
+    const limit = Math.min(Math.max(opts.limit, 1), 30);
+
+    interface BiliFeedItem {
+      bvid?: string;
+      title?: string;
+      pic?: string;
+      duration?: number;
+      tid?: number;
+      tname?: string;
+      owner?: { name?: string };
+      stat?: { view?: number };
+    }
+
+    const MUSIC_TIDS = new Set([3, 28, 29, 30, 31, 59, 130, 193, 243, 244, 265, 266, 267]);
+
+    const mapBiliItem = (v: BiliFeedItem): SourceVariant | null => {
+      if (!v.bvid || !v.title) return null;
+      const dur = typeof v.duration === 'number' ? v.duration : 0;
+      if (dur < 40 || dur > 1200) return null;
+      const cleanTitle = decodeHtmlEntities(stripHtmlTags(v.title)).trim();
+      if (!cleanTitle) return null;
+      return {
+        provider: 'bilibili',
+        providerTrackId: v.bvid,
+        title: cleanTitle,
+        artists: v.owner?.name ? [v.owner.name.trim()] : ['Bilibili UP主'],
+        coverUrl: toHttpsCoverUrl(v.pic),
+        durationMs: dur > 0 ? dur * 1000 : undefined,
+        playbackKind: 'direct',
+        streamUrl: `/api/stream/bilibili/${encodeURIComponent(v.bvid)}`,
+        externalUrl: `https://www.bilibili.com/video/${v.bvid}`,
+        qualityLabel: 'B站音频',
+        popularity: typeof v.stat?.view === 'number' ? v.stat.view : undefined,
+        versionTag: detectTrackVersion(cleanTitle),
+        extra: {
+          bvid: v.bvid,
+          playCount: v.stat?.view,
+        },
+      };
+    };
+
+    const parsedSeq = opts.cursor?.startsWith('bili_radio:')
+      ? Number(opts.cursor.split(':')[1] ?? 0)
+      : 0;
+    const chainedBvid = opts.cursor?.startsWith('bili_rel:')
+      ? opts.cursor.slice('bili_rel:'.length).trim()
+      : undefined;
+
+    const fetchRelatedByBvid = async (
+      bvid: string,
+      reason: string,
+    ): Promise<ProviderRadioFeedResult | null> => {
+      try {
+        const relRes = await fetch(
+          `https://api.bilibili.com/x/web-interface/archive/related?bvid=${encodeURIComponent(bvid)}`,
+          { headers, signal: ctx.signal },
+        );
+        if (!relRes.ok) return null;
+        const relJson = (await relRes.json()) as {
+          code?: number;
+          data?: BiliFeedItem[];
+        };
+        const raw = relJson.data ?? [];
+        const musicOnly = raw.filter(
+          (v) =>
+            (v.tid && MUSIC_TIDS.has(v.tid)) ||
+            /音乐|翻唱|演奏|MV|现场|Live|单曲|歌|BGM|纯音乐/i.test(
+              `${v.tname ?? ''} ${v.title ?? ''}`,
+            ),
+        );
+        const sourceList = musicOnly.length >= 4 ? musicOnly : raw;
+        const mapped = sourceList
+          .map(mapBiliItem)
+          .filter((x): x is SourceVariant => x !== null)
+          .filter(
+            (x) =>
+              x.providerTrackId !== bvid &&
+              !opts.excludeProviderIds?.has(x.providerTrackId),
+          );
+        if (mapped.length === 0) return null;
+        const shuffled = mapped.sort(() => Math.random() - 0.5);
+        const nextAnchor = shuffled[shuffled.length - 1]?.providerTrackId;
+        return {
+          items: shuffled.slice(0, limit),
+          ...(nextAnchor ? { nextCursor: `bili_rel:${nextAnchor}` } : {}),
+          reason,
+        };
+      } catch (err) {
+        if (ctx.signal?.aborted) throw err;
+        return null;
+      }
+    };
+
+    // 1) Continue related music chain
+    if (chainedBvid) {
+      const chained = await fetchRelatedByBvid(
+        chainedBvid,
+        opts.style ? `风格 · ${opts.style}` : '相似音乐',
+      );
+      if (chained) return chained;
+    }
+
+    // 2) Style-based roaming (search music matching user's style, then expand with related videos)
+    if (opts.style && bilibiliProvider.search) {
+      const styleQuery = opts.style.trim();
+      if (styleQuery) {
+        try {
+          const page = 1 + (parsedSeq % 4);
+          const sr = await bilibiliProvider.search(
+            `${styleQuery} 音乐`,
+            Math.max(limit, 16),
+            ctx,
+            { page },
+          );
+          const list = (Array.isArray(sr) ? sr : sr.items)
+            .filter((x) => !opts.excludeProviderIds?.has(x.providerTrackId))
+            .sort(() => Math.random() - 0.5);
+          if (list.length > 0) {
+            const anchor = list[0]!.providerTrackId;
+            const rel = await fetchRelatedByBvid(anchor, `风格 · ${styleQuery}`);
+            const seen = new Set<string>();
+            const merged: SourceVariant[] = [];
+            for (const item of [...list.slice(0, 6), ...(rel?.items ?? []), ...list.slice(6)]) {
+              if (seen.has(item.providerTrackId)) continue;
+              seen.add(item.providerTrackId);
+              merged.push(item);
+            }
+            return {
+              items: merged.slice(0, limit),
+              nextCursor: rel?.nextCursor ?? `bili_radio:${parsedSeq + 1}`,
+              reason: `风格 · ${styleQuery}`,
+            };
+          }
+        } catch (err) {
+          if (ctx.signal?.aborted) throw err;
+        }
+      }
+    }
+
+    // 3) Seed-based related music videos
+    if (opts.seedTrack) {
+      let seedBvid: string | undefined =
+        opts.seedTrack.provider === 'bilibili'
+          ? opts.seedTrack.providerTrackId
+          : undefined;
+
+      if (!seedBvid && bilibiliProvider.search) {
+        const q = `${opts.seedTrack.title} ${opts.seedTrack.artists[0] ?? ''}`.trim();
+        if (q) {
+          try {
+            const sr = await bilibiliProvider.search(q, 3, ctx);
+            const list = Array.isArray(sr) ? sr : sr.items;
+            seedBvid = list[0]?.providerTrackId;
+          } catch {
+            // fallback below
+          }
+        }
+      }
+
+      if (seedBvid) {
+        const rel = await fetchRelatedByBvid(seedBvid, '相似音乐');
+        if (rel) return rel;
+      }
+    }
+
+    // 4) Sub-region fresh music fallback (not hot chart)
+    const subRids = [28, 31, 130, 29];
+    const rid = Number(opts.channel) || subRids[parsedSeq % subRids.length]!;
+    const pn = 1 + ((parsedSeq * 2 + Math.floor(Math.random() * 4)) % 12);
+    const newRes = await fetch(
+      `https://api.bilibili.com/x/web-interface/newlist?rid=${rid}&ps=20&pn=${pn}`,
+      { headers, signal: ctx.signal },
+    );
+    if (!newRes.ok) return { items: [] };
+    const json = (await newRes.json()) as {
+      code?: number;
+      data?: { archives?: BiliFeedItem[] };
+    };
+    const pool = (json.data?.archives ?? [])
+      .map(mapBiliItem)
+      .filter((x): x is SourceVariant => x !== null)
+      .filter((x) => !opts.excludeProviderIds?.has(x.providerTrackId))
+      .sort(() => Math.random() - 0.5);
+
+    return {
+      items: pool.slice(0, limit),
+      nextCursor: `bili_radio:${parsedSeq + 1}`,
+      reason: '音乐漫游',
+    };
   },
 
   async listUserPlaylists(

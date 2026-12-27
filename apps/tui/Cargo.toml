@@ -1,8 +1,8 @@
 [package]
 name = "m3-tui"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-description = "rmpc-templated Rust TUI client for M3 Omni-Source Music Hub"
+description = "rmpc-templated Rust TUI client for Aoko Music"
 
 [dependencies]
 crossterm = { version = "0.28", features = ["event-stream"] }

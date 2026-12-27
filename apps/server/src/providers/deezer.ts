@@ -6,6 +6,8 @@ import type {
 import type {
   MusicProvider,
   ProviderMetadataResult,
+  ProviderRadioFeedResult,
+  ProviderRadioOptions,
   ProviderRecommendationShelf,
   ProviderRuntimeContext,
   ProviderSearchOptions,
@@ -118,6 +120,151 @@ export const deezerProvider: MusicProvider = {
     return items.length > 0
       ? [{ id: 'deezer_chart', title: 'Deezer 全球榜', items }]
       : [];
+  },
+
+  async getRadioFeed(
+    ctx: ProviderRuntimeContext,
+    opts: ProviderRadioOptions,
+  ): Promise<ProviderRadioFeedResult> {
+    const limit = Math.min(Math.max(opts.limit, 1), 30);
+
+    // 1) Style or Seed -> resolve matching Deezer artist -> native /artist/{id}/radio
+    const query = opts.style?.trim()
+      ? opts.style.trim()
+      : opts.seedTrack
+        ? `${opts.seedTrack.artists[0] ?? ''} ${opts.seedTrack.title}`.trim()
+        : '';
+
+    if (query) {
+      try {
+        const sr = await fetch(
+          `https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=10`,
+          { signal: ctx.signal },
+        );
+        if (sr.ok) {
+          const sJson = (await sr.json()) as {
+            data?: Array<
+              DeezerSearchTrack & { artist?: { id?: number; name?: string } }
+            >;
+          };
+          const searchTracks = (sJson.data ?? []).filter((t) => t.id && t.title);
+          const pick =
+            searchTracks[
+              Math.floor(Math.random() * Math.min(searchTracks.length, 4))
+            ];
+          const artistId = pick?.artist?.id;
+          if (artistId) {
+            const radioRes = await fetch(
+              `https://api.deezer.com/artist/${artistId}/radio?limit=${Math.max(limit, 20)}`,
+              { signal: ctx.signal },
+            );
+            if (radioRes.ok) {
+              const rJson = (await radioRes.json()) as {
+                data?: DeezerSearchTrack[];
+              };
+              const items = (rJson.data ?? [])
+                .filter((t) => t.id && t.title)
+                .map(mapDeezerTrack)
+                .sort(() => Math.random() - 0.5);
+              if (items.length > 0) {
+                return {
+                  items: items.slice(0, limit),
+                  reason: opts.style ? `风格 · ${opts.style}` : '相似电台',
+                };
+              }
+            }
+          }
+          if (searchTracks.length > 0) {
+            return {
+              items: searchTracks
+                .map(mapDeezerTrack)
+                .sort(() => Math.random() - 0.5)
+                .slice(0, limit),
+              reason: opts.style ? `风格 · ${opts.style}` : '相似发现',
+            };
+          }
+        }
+      } catch (err) {
+        if (ctx.signal?.aborted) throw err;
+      }
+    }
+
+    // 2) Native Deezer Public Radio stations (/radio/top -> /radio/{id}/tracks)
+    const seq = opts.cursor?.startsWith('dz_radio:')
+      ? Number(opts.cursor.split(':')[1] ?? 0)
+      : 0;
+
+    let stations = ctx.db.getCache<Array<{ id: number; title: string }>>(
+      'deezer:radio_top_v1',
+    );
+    if (!stations) {
+      try {
+        const res = await fetch('https://api.deezer.com/radio/top?limit=25', {
+          signal: ctx.signal,
+        });
+        if (res.ok) {
+          const json = (await res.json()) as {
+            data?: Array<{ id?: number; title?: string }>;
+          };
+          stations = (json.data ?? [])
+            .filter((s): s is { id: number; title: string } =>
+              Boolean(s.id && s.title),
+            );
+          if (stations.length > 0) {
+            ctx.db.setCache('deezer:radio_top_v1', stations, 60 * 60 * 1000);
+          }
+        }
+      } catch (err) {
+        if (ctx.signal?.aborted) throw err;
+      }
+    }
+
+    if (stations && stations.length > 0) {
+      const station =
+        (opts.channel
+          ? stations.find((s) => String(s.id) === opts.channel)
+          : undefined) ??
+        stations[Math.floor(Math.random() * stations.length)]!;
+      try {
+        const tRes = await fetch(
+          `https://api.deezer.com/radio/${station.id}/tracks?limit=${Math.max(limit, 25)}`,
+          { signal: ctx.signal },
+        );
+        if (tRes.ok) {
+          const tJson = (await tRes.json()) as { data?: DeezerSearchTrack[] };
+          const items = (tJson.data ?? [])
+            .filter((t) => t.id && t.title)
+            .map(mapDeezerTrack)
+            .sort(() => Math.random() - 0.5);
+          if (items.length > 0) {
+            return {
+              items: items.slice(0, limit),
+              nextCursor: `dz_radio:${seq + 1}`,
+              reason: `Deezer · ${station.title}`,
+            };
+          }
+        }
+      } catch (err) {
+        if (ctx.signal?.aborted) throw err;
+      }
+    }
+
+    // 3) Fallback to global chart tracks shuffled
+    const chartRes = await fetch(
+      `https://api.deezer.com/chart/0/tracks?limit=${Math.max(limit, 30)}`,
+      { signal: ctx.signal },
+    );
+    if (!chartRes.ok) return { items: [] };
+    const chartJson = (await chartRes.json()) as { data?: DeezerSearchTrack[] };
+    const items = (chartJson.data ?? [])
+      .filter((t) => t.id && t.title)
+      .map(mapDeezerTrack)
+      .sort(() => Math.random() - 0.5);
+    return {
+      items: items.slice(0, limit),
+      nextCursor: `dz_radio:${seq + 1}`,
+      reason: 'Deezer 电台',
+    };
   },
 
   async getMetadata(

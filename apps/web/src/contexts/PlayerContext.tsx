@@ -1,8 +1,10 @@
+import { tr } from '../lib/i18n';
 import React, {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -25,6 +27,7 @@ import {
   isLikelyVipPreviewClip,
   loadAudioSettings,
   pickNextFallbackVariant,
+  queueWindow,
   PROVIDER_SHORT_NAME,
   saveAudioSettings,
   variantAttemptKey,
@@ -90,16 +93,37 @@ declare global {
 let ytApiPromise: Promise<NonNullable<Window['YT']>> | null = null;
 let musicKitPromise: Promise<NonNullable<Window['MusicKit']>> | null = null;
 
-function ensureYouTubeApi(): Promise<NonNullable<Window['YT']>> {
+function ensureYouTubeApi(
+  timeoutMs = 8000,
+): Promise<NonNullable<Window['YT']>> {
   if (window.YT?.Player) return Promise.resolve(window.YT);
   if (ytApiPromise) return ytApiPromise;
 
   ytApiPromise = new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      fn();
+    };
+
+    const fail = (err: Error) => {
+      ytApiPromise = null;
+      reject(err);
+    };
+
+    const timer = window.setTimeout(() => {
+      finish(() => fail(new Error(tr('YouTube 播放器加载超时'))));
+    }, timeoutMs);
+
     const prevReady = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       prevReady?.();
-      if (window.YT) resolve(window.YT);
-      else reject(new Error('YT API failed to initialize'));
+      finish(() => {
+        if (window.YT) resolve(window.YT);
+        else fail(new Error('YT API failed to initialize'));
+      });
     };
 
     const existing = document.querySelector(
@@ -109,7 +133,8 @@ function ensureYouTubeApi(): Promise<NonNullable<Window['YT']>> {
       const tag = document.createElement('script');
       tag.src = 'https://www.youtube.com/iframe_api';
       tag.async = true;
-      tag.onerror = () => reject(new Error('Failed to load YouTube IFrame API'));
+      tag.onerror = () =>
+        finish(() => fail(new Error('Failed to load YouTube IFrame API')));
       document.head.appendChild(tag);
     }
   });
@@ -117,14 +142,34 @@ function ensureYouTubeApi(): Promise<NonNullable<Window['YT']>> {
   return ytApiPromise;
 }
 
-function ensureMusicKit(): Promise<NonNullable<Window['MusicKit']>> {
+function ensureMusicKit(
+  timeoutMs = 5000,
+): Promise<NonNullable<Window['MusicKit']>> {
   if (window.MusicKit) return Promise.resolve(window.MusicKit);
   if (musicKitPromise) return musicKitPromise;
 
   musicKitPromise = new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      fn();
+    };
+    const fail = (err: Error) => {
+      musicKitPromise = null;
+      reject(err);
+    };
+
+    const timer = window.setTimeout(() => {
+      finish(() => fail(new Error(tr('Apple MusicKit 加载超时'))));
+    }, timeoutMs);
+
     const onLoaded = () => {
-      if (window.MusicKit) resolve(window.MusicKit);
-      else reject(new Error('MusicKit JS failed to initialize'));
+      finish(() => {
+        if (window.MusicKit) resolve(window.MusicKit);
+        else fail(new Error('MusicKit JS failed to initialize'));
+      });
     };
     const existing = document.querySelector(
       'script[src*="js-cdn.music.apple.com/musickit/v3/musickit.js"]',
@@ -137,7 +182,8 @@ function ensureMusicKit(): Promise<NonNullable<Window['MusicKit']>> {
     const tag = document.createElement('script');
     tag.src = 'https://js-cdn.music.apple.com/musickit/v3/musickit.js';
     tag.async = true;
-    tag.onerror = () => reject(new Error('Failed to load MusicKit JS'));
+    tag.onerror = () =>
+      finish(() => fail(new Error('Failed to load MusicKit JS')));
     document.head.appendChild(tag);
   });
 
@@ -169,12 +215,12 @@ function pickBestPlayableVariant(
 
 function formatYouTubeIFrameError(code: number | null): string {
   if (code === 153) {
-    return 'YouTube 嵌入受限 (153)，请刷新或外部打开';
+    return tr('YouTube 嵌入受限 (153)，请刷新或外部打开');
   }
   if (code === 101 || code === 150) {
-    return `YouTube 嵌入/版权受限 (${code})，请配置 Cookie 或外部打开`;
+    return tr('YouTube 嵌入/版权受限 ({0})，请配置 Cookie 或外部打开', code);
   }
-  return `YouTube 暂不可用 (${code ?? '未知'})，请配置 Cookie 或外部打开`;
+  return tr('YouTube 暂不可用 ({0})，请配置 Cookie 或外部打开', code ?? tr('未知'));
 }
 
 function resolveAudioUrl(variant: SourceVariant): string | undefined {
@@ -261,7 +307,7 @@ function loadPersistedPlayerState(): PersistedPlayerState {
       parsed.queueIndex < queue.length
         ? parsed.queueIndex
         : -1;
-    if (queueIndex === -1 && activeTrack) {
+    if (activeTrack && queue[queueIndex]?.canonicalId !== activeTrack.canonicalId) {
       queueIndex = queue.findIndex(
         (t) => t.canonicalId === activeTrack.canonicalId,
       );
@@ -298,17 +344,21 @@ function loadPersistedPlayerState(): PersistedPlayerState {
   }
 }
 
+export interface PlayerTimeContextValue {
+  currentTimeMs: number;
+  durationMs: number;
+}
+
 export interface PlayerContextValue {
   activeTrack: CanonicalTrack | null;
   activeVariant: SourceVariant | null;
   isPlaying: boolean;
-  currentTimeMs: number;
-  durationMs: number;
   volume: number;
   muted: boolean;
   playMode: PlayMode;
   queue: CanonicalTrack[];
   queueIndex: number;
+  queueOwner?: symbol;
   showVideoDrawer: boolean;
   playbackNotice: string | null;
   playbackNoticeNeedsLogin: boolean;
@@ -321,10 +371,12 @@ export interface PlayerContextValue {
     track: CanonicalTrack,
     preferredProvider?: ProviderId,
     newQueue?: CanonicalTrack[],
+    owner?: symbol,
   ) => void;
   switchSource: (provider: ProviderId) => void;
   togglePlay: () => void;
   seekTo: (ms: number) => void;
+  seekBy: (deltaMs: number) => void;
   setVolume: (vol: number) => void;
   toggleMute: () => void;
   setPlayMode: (mode: PlayMode) => void;
@@ -340,6 +392,10 @@ export interface PlayerContextValue {
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
+const PlayerTimeContext = createContext<PlayerTimeContextValue>({
+  currentTimeMs: 0,
+  durationMs: 0,
+});
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const initialRef = useRef<PersistedPlayerState | null>(null);
@@ -367,6 +423,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [playMode, setPlayModeState] = useState<PlayMode>(initial.playMode);
   const [queue, setQueue] = useState<CanonicalTrack[]>(initial.queue);
   const [queueIndex, setQueueIndex] = useState(initial.queueIndex);
+  const [queueOwner, setQueueOwner] = useState<symbol>();
   const [showVideoDrawer, setShowVideoDrawer] = useState(false);
   const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
   const [playbackNoticeNeedsLogin, setPlaybackNoticeNeedsLogin] =
@@ -387,6 +444,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   // Per-track failed variant ledger for loop-free cross-source Auto-Failover
   const failedAttemptsRef = useRef<Set<string>>(new Set());
+  const failedProvidersRef = useRef<Set<ProviderId>>(new Set());
+  const fallbackResolvedRef = useRef<Set<string>>(new Set());
+  const fallbackAbortRef = useRef<AbortController | null>(null);
+  const playbackGenRef = useRef(0);
+  const cancelPendingPlayback = useCallback(() => {
+    playbackGenRef.current++;
+    fallbackAbortRef.current?.abort();
+    fallbackAbortRef.current = null;
+  }, []);
+  const ytStartupTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
   const activeTrackRef = useRef<CanonicalTrack | null>(activeTrack);
@@ -442,6 +509,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       onTimeUpdate: (curSec) => {
         if (activeEngineRef.current !== 'audio') return;
         const ms = Math.round(curSec * 1000);
+        if (Math.abs(ms - currentTimeMsRef.current) < 120 && ms > 0) return;
         currentTimeMsRef.current = ms;
         setCurrentTimeMs(ms);
       },
@@ -468,10 +536,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     audioEngineRef.current = engine;
 
     return () => {
+      cancelPendingPlayback();
+      if (ytStartupTimerRef.current !== null) {
+        window.clearTimeout(ytStartupTimerRef.current);
+        ytStartupTimerRef.current = null;
+      }
       engine.dispose();
       audioEngineRef.current = null;
     };
-  }, [effectiveVolume]);
+  }, [effectiveVolume, cancelPendingPlayback]);
 
   // Sync audio settings live into engine & Electron MPRIS
   const updateAudioSettings = useCallback((patch: Partial<AudioSettings>) => {
@@ -508,13 +581,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     audioEngineRef.current?.stop(fadeOutSec);
   }, []);
 
+  const clearYtStartupTimer = useCallback(() => {
+    if (ytStartupTimerRef.current !== null) {
+      window.clearTimeout(ytStartupTimerRef.current);
+      ytStartupTimerRef.current = null;
+    }
+  }, []);
+
   const stopYouTubeEngine = useCallback(() => {
+    clearYtStartupTimer();
     try {
       ytPlayerRef.current?.stopVideo();
     } catch {
       // ignore if player not ready
     }
-  }, []);
+  }, [clearYtStartupTimer]);
 
   const stopMusicKitEngine = useCallback(() => {
     try {
@@ -554,9 +635,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const reportYouTubeStreamFailure = useCallback(
     async (variant: SourceVariant) => {
+      const generation = playbackGenRef.current;
       const iframeCode = ytLastErrorCodeRef.current;
       const suffix = iframeCode !== null ? ` (IFrame ${iframeCode})` : '';
-      let msg = `YouTube 音频流不可用${suffix}，请配置 Cookie 或外部打开`;
+      let msg = tr('YouTube 音频流不可用{0}，请配置 Cookie 或外部打开', suffix);
       if (variant.streamUrl) {
         try {
           const r = await fetch(variant.streamUrl, {
@@ -573,6 +655,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         }
       }
       if (
+        generation !== playbackGenRef.current ||
         activeVariantRef.current?.provider !== variant.provider ||
         activeVariantRef.current?.providerTrackId !== variant.providerTrackId
       ) {
@@ -597,6 +680,37 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     ) => Promise<void>
   >(async () => {});
 
+  const mergeTrackSources = useCallback(
+    (track: CanonicalTrack, incoming: SourceVariant[]): CanonicalTrack => {
+      if (incoming.length === 0) return track;
+      const mergedSources = [...track.sources];
+      for (const v of incoming) {
+        const exists = mergedSources.some(
+          (s) =>
+            s.provider === v.provider &&
+            s.providerTrackId === v.providerTrackId &&
+            s.playbackKind === v.playbackKind,
+        );
+        if (!exists) {
+          mergedSources.push(v);
+        }
+      }
+      if (mergedSources.length === track.sources.length) return track;
+      const updated: CanonicalTrack = { ...track, sources: mergedSources };
+      setActiveTrack((prev) =>
+        prev && prev.canonicalId === updated.canonicalId ? updated : prev,
+      );
+      if (activeTrackRef.current?.canonicalId === updated.canonicalId) {
+        activeTrackRef.current = updated;
+      }
+      setQueue((prev) =>
+        prev.map((q) => (q.canonicalId === updated.canonicalId ? updated : q)),
+      );
+      return updated;
+    },
+    [],
+  );
+
   const tryAutoFailover = useCallback(
     (
       track: CanonicalTrack | null | undefined,
@@ -606,6 +720,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         resumeMs?: number;
         excludeProvider?: ProviderId;
         preferFullLengthOnly?: boolean;
+        onFinalFailure?: () => void;
       } = {},
     ): boolean => {
       if (!audioSettingsRef.current.autoFailover) return false;
@@ -615,6 +730,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         variantAttemptKey(track.canonicalId, failedVariant),
       );
 
+      // Stage 1 (0ms): Try any untried playable variant already attached to this track
       const nextVariant = pickNextFallbackVariant(
         track,
         failedAttemptsRef.current,
@@ -623,33 +739,141 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           preferFullLengthOnly: opts.preferFullLengthOnly,
         },
       );
-      if (!nextVariant) return false;
+      if (nextVariant) {
+        const fromName =
+          tr(PROVIDER_SHORT_NAME[failedVariant.provider] ?? failedVariant.provider);
+        const toName =
+          tr(PROVIDER_SHORT_NAME[nextVariant.provider] ?? nextVariant.provider);
+        const label =
+          failedVariant.provider === nextVariant.provider
+            ? tr('{0} {1}，已自动切换播放通道', fromName, reason)
+            : tr('{0} {1}，已自动切至 {2}', fromName, reason, toName);
+
+        setNotice(label, { autoClearMs: 4200 });
+        const keepPos =
+          nextVariant.playbackKind !== 'preview' &&
+          failedVariant.playbackKind !== 'preview'
+            ? opts.resumeMs ?? 0
+            : 0;
+        void startVariantPlaybackRef.current(track, nextVariant, {
+          resumeMs: keepPos,
+          recordHist: false,
+          preserveNotice: true,
+          resetFailover: false,
+          fadeDurationSec: 0.25,
+        });
+        return true;
+      }
+
+      // Mark this provider exhausted since it has no more untried local variants
+      failedProvidersRef.current.add(failedVariant.provider);
+      if (opts.excludeProvider) {
+        failedProvidersRef.current.add(opts.excludeProvider);
+      }
+
+      // Stage 2: Fast parallel cross-source lookup on the server
+      const resolveKey = `${track.canonicalId}::${opts.preferFullLengthOnly ? 'full' : 'any'}`;
+      if (fallbackResolvedRef.current.has(resolveKey)) {
+        return false;
+      }
+      fallbackResolvedRef.current.add(resolveKey);
+
+      fallbackAbortRef.current?.abort();
+      const controller = new AbortController();
+      fallbackAbortRef.current = controller;
+      const gen = playbackGenRef.current;
 
       const fromName =
-        PROVIDER_SHORT_NAME[failedVariant.provider] ?? failedVariant.provider;
-      const toName =
-        PROVIDER_SHORT_NAME[nextVariant.provider] ?? nextVariant.provider;
-      const label =
-        failedVariant.provider === nextVariant.provider
-          ? `${fromName} ${reason}，已自动切换播放通道`
-          : `${fromName} ${reason}，已自动切至 ${toName}`;
+        tr(PROVIDER_SHORT_NAME[failedVariant.provider] ?? failedVariant.provider);
+      setNotice(tr('{0} {1}，正在极速寻找其他可用音源…', fromName, reason));
 
-      setNotice(label, { autoClearMs: 4200 });
-      const keepPos =
-        nextVariant.playbackKind !== 'preview' &&
-        failedVariant.playbackKind !== 'preview'
-          ? opts.resumeMs ?? 0
-          : 0;
-      void startVariantPlaybackRef.current(track, nextVariant, {
-        resumeMs: keepPos,
-        recordHist: false,
-        preserveNotice: true,
-        resetFailover: false,
-        fadeDurationSec: 0.25,
-      });
+      const excludeProviders = Array.from(failedProvidersRef.current);
+
+      void api
+        .resolveFallbackSources(
+          {
+            title: track.title,
+            artists: track.artists,
+            album: track.album,
+            durationMs: track.durationMs,
+            isrc: track.isrc,
+            canonicalId: track.canonicalId,
+            versionTag: track.versionTag,
+            excludeProviders,
+            preferFullLengthOnly: opts.preferFullLengthOnly,
+          },
+          controller.signal,
+        )
+        .then((res) => {
+          if (controller.signal.aborted || gen !== playbackGenRef.current) {
+            return;
+          }
+          if (res.variants.length === 0) {
+            if (opts.onFinalFailure) {
+              opts.onFinalFailure();
+            } else {
+              setIsPlaying(false);
+              setNotice(tr('{0} {1}，未找到其他可用音源', fromName, reason), {
+                needsLogin: LOGIN_CAPABLE.has(failedVariant.provider),
+                provider: failedVariant.provider,
+              });
+            }
+            return;
+          }
+
+          const latestTrack =
+            activeTrackRef.current?.canonicalId === track.canonicalId
+              ? activeTrackRef.current
+              : track;
+          const enrichedTrack = mergeTrackSources(latestTrack, res.variants);
+          const picked =
+            pickNextFallbackVariant(enrichedTrack, failedAttemptsRef.current, {
+              excludeProvider: opts.excludeProvider,
+              preferFullLengthOnly: opts.preferFullLengthOnly,
+            }) ?? res.bestVariant;
+
+          if (!picked) {
+            opts.onFinalFailure?.();
+            return;
+          }
+
+          const toName =
+            tr(PROVIDER_SHORT_NAME[picked.provider] ?? picked.provider);
+          setNotice(
+            tr('{0} {1}，已自动切至 {2}', fromName, reason, toName),
+            { autoClearMs: 4200 },
+          );
+          const keepPos =
+            picked.playbackKind !== 'preview' &&
+            failedVariant.playbackKind !== 'preview'
+              ? opts.resumeMs ?? 0
+              : 0;
+          void startVariantPlaybackRef.current(enrichedTrack, picked, {
+            resumeMs: keepPos,
+            recordHist: false,
+            preserveNotice: true,
+            resetFailover: false,
+            fadeDurationSec: 0.2,
+          });
+        })
+        .catch(() => {
+          if (controller.signal.aborted || gen !== playbackGenRef.current) {
+            return;
+          }
+          if (opts.onFinalFailure) {
+            opts.onFinalFailure();
+          } else {
+            setIsPlaying(false);
+            setNotice(tr('{0} {1}，自动寻源失败', fromName, reason), {
+              needsLogin: LOGIN_CAPABLE.has(failedVariant.provider),
+              provider: failedVariant.provider,
+            });
+          }
+        });
+
       return true;
     },
-    [setNotice],
+    [mergeTrackSources, setNotice],
   );
 
   const startVariantPlayback = useCallback(
@@ -669,9 +893,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const preserveNotice = opts.preserveNotice ?? false;
       const resetFailover = opts.resetFailover ?? true;
 
+      cancelPendingPlayback();
+      const generation = playbackGenRef.current;
+      const isCurrent = () => generation === playbackGenRef.current;
       if (resetFailover) {
         failedAttemptsRef.current.clear();
+        failedProvidersRef.current.clear();
+        fallbackResolvedRef.current.clear();
       }
+      clearYtStartupTimer();
       failedAttemptsRef.current.add(
         variantAttemptKey(track.canonicalId, variant),
       );
@@ -705,21 +935,29 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (variant.playbackKind === 'external') {
-        if (tryAutoFailover(track, variant, '仅支持外链')) {
-          return;
-        }
         stopAudioEngine(0.15);
         stopYouTubeEngine();
         stopMusicKitEngine();
         activeEngineRef.current = 'none';
         setIsPlaying(false);
         const canLogin = LOGIN_CAPABLE.has(variant.provider);
-        setNotice(
-          canLogin
-            ? `${PROVIDER_SHORT_NAME[variant.provider] ?? variant.provider} 需登录才可站内播放`
-            : `${variant.provider} 仅支持外部打开`,
-          { needsLogin: canLogin, provider: variant.provider },
-        );
+        const showExternalNotice = () => {
+          setIsPlaying(false);
+          setNotice(
+            canLogin
+              ? tr('{0} 需登录才可站内播放', tr(PROVIDER_SHORT_NAME[variant.provider] ?? variant.provider))
+              : tr('{0} 仅支持外部打开', variant.provider),
+            { needsLogin: canLogin, provider: variant.provider },
+          );
+        };
+        if (
+          tryAutoFailover(track, variant, tr('仅支持外链'), {
+            onFinalFailure: showExternalNotice,
+          })
+        ) {
+          return;
+        }
+        showExternalNotice();
         return;
       }
 
@@ -729,6 +967,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         activeEngineRef.current = 'musickit';
 
         const handleMusicKitFailure = (reasonMsg: string) => {
+          if (!isCurrent()) return;
           stopMusicKitEngine();
           if (
             activeVariantRef.current?.provider !== variant.provider ||
@@ -737,70 +976,79 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           ) {
             return;
           }
+          const fallbackToApplePreviewOrFail = () => {
+            if (variant.previewUrl) {
+              setNotice(tr('{0}，已切换 30s 试听', reasonMsg), {
+                provider: 'apple',
+                autoClearMs: 4200,
+              });
+              void startVariantPlaybackRef.current(
+                track,
+                { ...variant, playbackKind: 'preview' },
+                {
+                  resumeMs: 0,
+                  recordHist: false,
+                  preserveNotice: true,
+                  resetFailover: false,
+                  fadeDurationSec: 0,
+                },
+              );
+              return;
+            }
+            activeEngineRef.current = 'none';
+            setIsPlaying(false);
+            setNotice(tr('Apple Music 完整播放受 DRM 限制'), {
+              provider: 'apple',
+            });
+          };
+
           // 1) Prefer auto-failover to another full-length platform before 30s preview!
           if (
             tryAutoFailover(track, variant, reasonMsg, {
               excludeProvider: 'apple',
               preferFullLengthOnly: true,
+              onFinalFailure: fallbackToApplePreviewOrFail,
             })
           ) {
             return;
           }
-          // 2) Fallback to Apple 30s preview
-          if (variant.previewUrl) {
-            setNotice(`${reasonMsg}，已切换 30s 试听`, {
-              provider: 'apple',
-              autoClearMs: 4200,
-            });
-            void startVariantPlaybackRef.current(
-              track,
-              { ...variant, playbackKind: 'preview' },
-              {
-                resumeMs: 0,
-                recordHist: false,
-                preserveNotice: true,
-                resetFailover: false,
-                fadeDurationSec: 0,
-              },
-            );
-          } else if (!tryAutoFailover(track, variant, reasonMsg)) {
-            activeEngineRef.current = 'none';
-            setIsPlaying(false);
-            setNotice('Apple Music 完整播放受 DRM 限制', {
-              provider: 'apple',
-            });
-          }
+          fallbackToApplePreviewOrFail();
         };
 
         try {
           const cfg = await api.getAppleMusicKitConfig();
+          if (!isCurrent()) return;
           if (!cfg.configured || !cfg.developerToken || !cfg.mediaUserToken) {
-            handleMusicKitFailure('未登录');
+            handleMusicKitFailure(tr('未登录'));
             return;
           }
 
           const mk = await ensureMusicKit();
+          if (!isCurrent()) return;
           let instance: MusicKitInstance;
           try {
             instance = mk.getInstance();
           } catch {
             instance = await mk.configure({
               developerToken: cfg.developerToken,
-              app: { name: 'M3', build: '0.1.0' },
+              app: { name: 'Aoko Music', build: '0.2.0' },
             });
           }
+          if (!isCurrent()) return;
           instance.musicUserToken = cfg.mediaUserToken;
           instance.volume = effectiveVolume();
           mkInstanceRef.current = instance;
 
           await instance.setQueue({ song: variant.providerTrackId });
+          if (!isCurrent()) return;
           await instance.play();
+          if (!isCurrent()) return;
           if (resumeMs > 0) {
             await instance.seekToTime(resumeMs / 1000).catch(() => {});
           }
-          setIsPlaying(true);
+          if (isCurrent()) setIsPlaying(true);
         } catch {
-          handleMusicKitFailure('DRM 受限');
+          handleMusicKitFailure(tr('DRM 受限'));
         }
         return;
       }
@@ -812,8 +1060,46 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         const videoId = variant.videoId;
         const startSec = Math.floor(resumeMs / 1000);
 
+        const startYtWatchdog = () => {
+          clearYtStartupTimer();
+          const watchedTrackId = track.canonicalId;
+          const watchedVideoId = videoId;
+          ytStartupTimerRef.current = window.setTimeout(() => {
+            ytStartupTimerRef.current = null;
+            if (activeEngineRef.current !== 'youtube') return;
+            const curTrack = activeTrackRef.current;
+            const curVar = activeVariantRef.current;
+            if (
+              !curTrack ||
+              curTrack.canonicalId !== watchedTrackId ||
+              curVar?.videoId !== watchedVideoId
+            ) {
+              return;
+            }
+            const curPos = ytPlayerRef.current?.getCurrentTime?.() ?? 0;
+            if (curPos > 0.2) return;
+            stopYouTubeEngine();
+            const showTimeoutNotice = () => {
+              setIsPlaying(false);
+              setNotice(tr('YouTube 播放加载超时，请检查网络或切换其他音源'), {
+                needsLogin: true,
+                provider: 'ytmusic',
+              });
+            };
+            if (
+              !tryAutoFailover(curTrack, curVar, tr('加载超时'), {
+                excludeProvider: 'ytmusic',
+                onFinalFailure: showTimeoutNotice,
+              })
+            ) {
+              showTimeoutNotice();
+            }
+          }, 10000);
+        };
+
         try {
           const YT = await ensureYouTubeApi();
+          if (!isCurrent()) return;
           if (
             activeVariantRef.current?.providerTrackId !==
               variant.providerTrackId ||
@@ -821,6 +1107,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           ) {
             return;
           }
+
+          startYtWatchdog();
 
           if (ytPlayerRef.current && ytReadyRef.current) {
             ytPlayerRef.current.setVolume(Math.round(effectiveVolume() * 100));
@@ -860,6 +1148,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             },
             events: {
               onReady: (e) => {
+                if (!isCurrent() || e.target !== ytPlayerRef.current) return;
                 ytReadyRef.current = true;
                 e.target.setVolume(Math.round(effectiveVolume() * 100));
                 e.target.playVideo();
@@ -868,9 +1157,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
               onStateChange: (e) => {
                 if (activeEngineRef.current !== 'youtube') return;
                 if (e.data === 1) {
+                  clearYtStartupTimer();
                   setIsPlaying(true);
                   const dur = ytPlayerRef.current?.getDuration() ?? 0;
                   if (dur > 0) setDurationMs(Math.round(dur * 1000));
+                } else if (e.data === 3) {
+                  // Actively buffering — give YouTube a fresh window to start playing
+                  startYtWatchdog();
                 } else if (e.data === 2) {
                   setIsPlaying(false);
                 } else if (e.data === 0) {
@@ -879,35 +1172,50 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
               },
               onError: (e) => {
                 if (activeEngineRef.current !== 'youtube') return;
+                clearYtStartupTimer();
                 const code = typeof e?.data === 'number' ? e.data : null;
                 ytLastErrorCodeRef.current = code;
                 const curVar = activeVariantRef.current;
                 const curTrack = activeTrackRef.current;
+                const showYtError = () => {
+                  setIsPlaying(false);
+                  setNotice(formatYouTubeIFrameError(code), {
+                    needsLogin: true,
+                    provider: 'ytmusic',
+                  });
+                };
                 if (
                   tryAutoFailover(
                     curTrack,
                     curVar,
-                    `受限 (${code ?? '未知'})`,
+                    tr('受限 ({0})', code ?? tr('未知')),
+                    { onFinalFailure: showYtError },
                   )
                 ) {
                   return;
                 }
-                setIsPlaying(false);
-                setNotice(formatYouTubeIFrameError(code), {
-                  needsLogin: true,
-                  provider: 'ytmusic',
-                });
+                showYtError();
               },
             },
           });
         } catch (err) {
-          if (tryAutoFailover(track, variant, '加载失败')) {
+          if (!isCurrent()) return;
+          clearYtStartupTimer();
+          const showLoadErr = () => {
+            setIsPlaying(false);
+            setNotice(
+              err instanceof Error ? err.message : tr('YouTube 播放器加载失败'),
+            );
+          };
+          if (
+            tryAutoFailover(track, variant, tr('加载失败'), {
+              excludeProvider: 'ytmusic',
+              onFinalFailure: showLoadErr,
+            })
+          ) {
             return;
           }
-          setIsPlaying(false);
-          setNotice(
-            err instanceof Error ? err.message : 'YouTube 播放器加载失败',
-          );
+          showLoadErr();
         }
         return;
       }
@@ -919,11 +1227,18 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const url = resolveAudioUrl(variant);
       const engine = audioEngineRef.current;
       if (!url || !engine) {
-        if (tryAutoFailover(track, variant, '无可用音频流')) {
+        const showNoStream = () => {
+          setIsPlaying(false);
+          setNotice(tr('当前无可用音频流'));
+        };
+        if (
+          tryAutoFailover(track, variant, tr('无可用音频流'), {
+            onFinalFailure: showNoStream,
+          })
+        ) {
           return;
         }
-        setIsPlaying(false);
-        setNotice('当前无可用音频流');
+        showNoStream();
         return;
       }
 
@@ -935,29 +1250,41 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         await engine.loadAndPlay(url, {
           resumeMs: resumePos,
           fadeDurationSec: fadeSec,
+          loadTimeoutMs: 6500,
         });
-        setIsPlaying(true);
+        if (isCurrent()) setIsPlaying(true);
       } catch (err) {
+        if (!isCurrent()) return;
         // Ignore expected AbortError caused by rapid track switching
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
-        if (tryAutoFailover(track, variant, '音频流不可用', { resumeMs: resumePos })) {
-          return;
-        }
-        if (variant.provider === 'ytmusic') {
+        const showAudioErr = () => {
+          if (variant.provider === 'ytmusic') {
+            setIsPlaying(false);
+            void reportYouTubeStreamFailure(variant);
+            return;
+          }
           setIsPlaying(false);
-          void reportYouTubeStreamFailure(variant);
+          setNotice(err instanceof Error ? err.message : tr('音频流播放失败'), {
+            needsLogin: variant.provider === 'qqmusic',
+            provider: variant.provider,
+          });
+        };
+        if (
+          tryAutoFailover(track, variant, tr('音频流不可用'), {
+            resumeMs: resumePos,
+            onFinalFailure: showAudioErr,
+          })
+        ) {
           return;
         }
-        setIsPlaying(false);
-        setNotice(err instanceof Error ? err.message : '音频流播放失败', {
-          needsLogin: variant.provider === 'qqmusic',
-          provider: variant.provider,
-        });
+        showAudioErr();
       }
     },
     [
+      cancelPendingPlayback,
+      clearYtStartupTimer,
       effectiveVolume,
       reportYouTubeStreamFailure,
       setNotice,
@@ -983,57 +1310,70 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         audioSettingsRef.current.autoFailover &&
         isLikelyVipPreviewClip(curVar, curTrack, durSec)
       ) {
-        tryAutoFailover(curTrack, curVar, '仅 VIP 试听片段', {
+        tryAutoFailover(curTrack, curVar, tr('仅 VIP 试听片段'), {
           excludeProvider: curVar?.provider,
           preferFullLengthOnly: true,
+          onFinalFailure: () => {
+            setNotice(tr('未找到完整版替代音源，继续播放 30s 试听片段'), {
+              autoClearMs: 3600,
+            });
+          },
         });
       }
     },
-    [tryAutoFailover],
+    [setNotice, tryAutoFailover],
   );
 
   // Handle HTML5 audio stream error -> universal Auto-Failover
   const handleAudioError = useCallback(() => {
     const v = activeVariantRef.current;
     const t = activeTrackRef.current;
+    const generation = playbackGenRef.current;
+    const showFinalAudioError = () => {
+      if (v?.provider === 'ytmusic') {
+        setIsPlaying(false);
+        void reportYouTubeStreamFailure(v);
+        return;
+      }
+
+      setIsPlaying(false);
+      if (v?.provider === 'qqmusic' && v.streamUrl) {
+        void fetch(v.streamUrl, { headers: { Range: 'bytes=0-1' } })
+          .then(async (r) => {
+            const body = (await r.json().catch(() => null)) as {
+              error?: string;
+            } | null;
+            if (generation !== playbackGenRef.current) return;
+            setNotice(body?.error || tr('QQ Music 需要登录或 VIP 会员'), {
+              needsLogin: r.status === 403,
+              provider: 'qqmusic',
+            });
+          })
+          .catch(() => {
+            if (generation !== playbackGenRef.current) return;
+            setNotice(tr('QQ Music 音频流加载失败'), {
+              needsLogin: true,
+              provider: 'qqmusic',
+            });
+          });
+        return;
+      }
+
+      setNotice(tr('播放失败，请切换其他音源'), {
+        provider: v?.provider ?? null,
+      });
+    };
+
     if (
-      tryAutoFailover(t, v, '播放受限', {
+      tryAutoFailover(t, v, tr('播放受限'), {
         resumeMs: currentTimeMsRef.current,
+        onFinalFailure: showFinalAudioError,
       })
     ) {
       return;
     }
 
-    if (v?.provider === 'ytmusic') {
-      setIsPlaying(false);
-      void reportYouTubeStreamFailure(v);
-      return;
-    }
-
-    setIsPlaying(false);
-    if (v?.provider === 'qqmusic' && v.streamUrl) {
-      void fetch(v.streamUrl, { headers: { Range: 'bytes=0-1' } })
-        .then(async (r) => {
-          const body = (await r.json().catch(() => null)) as {
-            error?: string;
-          } | null;
-          setNotice(body?.error || 'QQ Music 需要登录或 VIP 会员', {
-            needsLogin: r.status === 403,
-            provider: 'qqmusic',
-          });
-        })
-        .catch(() => {
-          setNotice('QQ Music 音频流加载失败', {
-            needsLogin: true,
-            provider: 'qqmusic',
-          });
-        });
-      return;
-    }
-
-    setNotice('播放失败，请切换其他音源', {
-      provider: v?.provider ?? null,
-    });
+    showFinalAudioError();
   }, [reportYouTubeStreamFailure, setNotice, tryAutoFailover]);
 
   const playTrack = useCallback(
@@ -1041,20 +1381,20 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       track: CanonicalTrack,
       preferredProvider?: ProviderId,
       newQueue?: CanonicalTrack[],
+      owner?: symbol,
     ) => {
+      setQueueOwner(owner);
       let targetQueue = queueRef.current;
       let nextIndex = queueIndexRef.current;
 
       if (newQueue && newQueue.length > 0) {
         shuffleHistoryRef.current = [];
-        targetQueue = newQueue.slice(0, 100);
-        nextIndex = targetQueue.findIndex(
-          (t) => t.canonicalId === track.canonicalId,
-        );
-        if (nextIndex === -1) {
-          targetQueue = [track, ...targetQueue].slice(0, 100);
-          nextIndex = 0;
-        }
+        const selected = newQueue.findIndex((t) => t.canonicalId === track.canonicalId);
+        const selectedQueue = selected < 0
+          ? queueWindow([track, ...newQueue], 0)
+          : queueWindow(newQueue, selected);
+        targetQueue = selectedQueue.tracks;
+        nextIndex = selectedQueue.index;
         queueRef.current = targetQueue;
         queueIndexRef.current = nextIndex;
         setQueue(targetQueue);
@@ -1078,7 +1418,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
       const variant = pickBestPlayableVariant(track, preferredProvider);
       if (!variant) {
-        setNotice('当前无可用音源');
+        setNotice(tr('当前无可用音源'));
         return;
       }
       void startVariantPlayback(track, variant, {
@@ -1159,6 +1499,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, [startVariantPlayback]);
 
   const stopPlayback = useCallback(() => {
+    cancelPendingPlayback();
     stopAudioEngine(0.12);
     stopYouTubeEngine();
     stopMusicKitEngine();
@@ -1166,7 +1507,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setIsPlaying(false);
     currentTimeMsRef.current = 0;
     setCurrentTimeMs(0);
-  }, [stopAudioEngine, stopMusicKitEngine, stopYouTubeEngine]);
+  }, [cancelPendingPlayback, stopAudioEngine, stopMusicKitEngine, stopYouTubeEngine]);
 
   const seekTo = useCallback((ms: number) => {
     const maxMs = durationMsRef.current > 0 ? durationMsRef.current : Infinity;
@@ -1181,6 +1522,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       audioEngineRef.current.seek(clamped / 1000);
     }
   }, []);
+
+  const seekBy = useCallback(
+    (deltaMs: number) => {
+      seekTo(currentTimeMsRef.current + deltaMs);
+    },
+    [seekTo],
+  );
+
+  const clearNotice = useCallback(() => setNotice(null), [setNotice]);
 
   const setVolume = useCallback(
     (vol: number) => {
@@ -1363,25 +1713,32 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     advanceToQueueIndex(prevIdx, false);
   }, [advanceToQueueIndex]);
 
-  const enqueueTrack = useCallback((track: CanonicalTrack) => {
-    setQueue((prev) => {
-      if (prev.some((t) => t.canonicalId === track.canonicalId)) return prev;
-      const next = [...prev, track].slice(-100);
-      queueRef.current = next;
-      return next;
-    });
+  const updateQueueWindow = useCallback((tracks: CanonicalTrack[], index: number) => {
+    const next = queueWindow(tracks, index);
+    if (next.start > 0) {
+      shuffleHistoryRef.current = shuffleHistoryRef.current
+        .map((i) => i - next.start)
+        .filter((i) => i >= 0);
+    }
+    queueRef.current = next.tracks;
+    queueIndexRef.current = next.index;
+    setQueue(next.tracks);
+    setQueueIndex(next.index);
   }, []);
+
+  const enqueueTrack = useCallback((track: CanonicalTrack) => {
+    const current = queueRef.current;
+    if (current.some((t) => t.canonicalId === track.canonicalId)) return;
+    updateQueueWindow([...current, track], queueIndexRef.current);
+  }, [updateQueueWindow]);
 
   const playNextTrack = useCallback((track: CanonicalTrack) => {
     const res = insertPlayNext(queueRef.current, queueIndexRef.current, track);
-    const trimmed = res.queue.slice(0, 100);
-    queueRef.current = trimmed;
-    queueIndexRef.current = res.nextIndex;
-    setQueue(trimmed);
-    setQueueIndex(res.nextIndex);
-  }, []);
+    updateQueueWindow(res.queue, res.nextIndex);
+  }, [updateQueueWindow]);
 
   const clearQueue = useCallback(() => {
+    cancelPendingPlayback();
     stopAudioEngine(0);
     stopYouTubeEngine();
     stopMusicKitEngine();
@@ -1395,6 +1752,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     currentTimeMsRef.current = 0;
     durationMsRef.current = 0;
     setQueue([]);
+    setQueueOwner(undefined);
     setQueueIndex(-1);
     setActiveTrack(null);
     setActiveVariant(null);
@@ -1402,7 +1760,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setCurrentTimeMs(0);
     setDurationMs(0);
     setNotice(null);
-  }, [setNotice, stopAudioEngine, stopMusicKitEngine, stopYouTubeEngine]);
+  }, [cancelPendingPlayback, setNotice, stopAudioEngine, stopMusicKitEngine, stopYouTubeEngine]);
 
   const removeQueueItem = useCallback(
     (index: number) => {
@@ -1433,6 +1791,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             resetFailover: true,
           });
         } else {
+          cancelPendingPlayback();
           stopAudioEngine(0);
           stopYouTubeEngine();
           stopMusicKitEngine();
@@ -1457,6 +1816,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setQueueIndex(nextIndex);
     },
     [
+      cancelPendingPlayback,
       clearQueue,
       startVariantPlayback,
       stopAudioEngine,
@@ -1484,6 +1844,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (!prev || prev.canonicalId !== track.canonicalId) return prev;
       return track;
     });
+    setQueue((prev) =>
+      prev.map((item) =>
+        item.canonicalId === track.canonicalId ? track : item,
+      ),
+    );
   }, []);
 
   handleTrackEndedRef.current = handleTrackEnded;
@@ -1499,7 +1864,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   toggleMuteRef.current = toggleMute;
   stopPlaybackRef.current = stopPlayback;
 
-  const persistPlayerSnapshot = useCallback(() => {
+  const persistIdleIdRef = useRef<number | null>(null);
+
+  const writePlayerSnapshotNow = useCallback(() => {
     try {
       const payload: PersistedPlayerState = {
         volume: volumeRef.current,
@@ -1519,8 +1886,27 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const persistPlayerSnapshot = useCallback(
+    (immediate = false) => {
+      if (immediate) {
+        if (persistIdleIdRef.current !== null) {
+          window.clearTimeout(persistIdleIdRef.current);
+          persistIdleIdRef.current = null;
+        }
+        writePlayerSnapshotNow();
+        return;
+      }
+      if (persistIdleIdRef.current !== null) return;
+      persistIdleIdRef.current = window.setTimeout(() => {
+        persistIdleIdRef.current = null;
+        writePlayerSnapshotNow();
+      }, 250);
+    },
+    [writePlayerSnapshotNow],
+  );
+
   useEffect(() => {
-    persistPlayerSnapshot();
+    persistPlayerSnapshot(false);
   }, [
     volume,
     muted,
@@ -1535,16 +1921,25 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const now = Date.now();
-    if (!isPlaying || now - lastSavedProgressAtRef.current >= 2500) {
-      persistPlayerSnapshot();
+    // Avoid blocking main thread with 100-track JSON.stringify every 2.5s; flush every 15s during playback or immediately on pause/unload
+    if (!isPlaying) {
+      if (now - lastSavedProgressAtRef.current >= 1500) {
+        persistPlayerSnapshot(false);
+      }
+    } else if (now - lastSavedProgressAtRef.current >= 15_000) {
+      persistPlayerSnapshot(false);
     }
   }, [currentTimeMs, isPlaying, persistPlayerSnapshot]);
 
   useEffect(() => {
-    const flush = () => persistPlayerSnapshot();
+    const flush = () => persistPlayerSnapshot(true);
     window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', flush);
     return () => {
+      if (persistIdleIdRef.current !== null) {
+        window.clearTimeout(persistIdleIdRef.current);
+        persistIdleIdRef.current = null;
+      }
       window.removeEventListener('pagehide', flush);
       window.removeEventListener('beforeunload', flush);
     };
@@ -1703,7 +2098,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, [effectiveVolume]);
 
   useEffect(() => {
-    document.title = activeTrack ? `${activeTrack.title} — M3` : 'M3';
+    document.title = activeTrack ? `${activeTrack.title} — Aoko Music` : 'Aoko Music';
     reportToDesktop();
   }, [
     activeTrack,
@@ -1720,7 +2115,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const now = Date.now();
-    if (!isPlaying || now - lastDesktopPosSyncAtRef.current >= 1500) {
+    if (!isPlaying || now - lastDesktopPosSyncAtRef.current >= 3000) {
       reportToDesktop();
     }
   }, [currentTimeMs, isPlaying, reportToDesktop]);
@@ -1819,57 +2214,101 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearInterval(timer);
   }, [isPlaying, activeVariant]);
 
-  return (
-    <PlayerContext.Provider
-      value={{
-        activeTrack,
-        activeVariant,
-        isPlaying,
-        currentTimeMs,
-        durationMs,
-        volume,
-        muted,
-        playMode,
-        queue,
-        queueIndex,
-        showVideoDrawer,
-        playbackNotice,
-        playbackNoticeNeedsLogin,
-        noticeProvider,
-        audioSettings,
-        updateAudioSettings,
-        setShowVideoDrawer,
-        clearNotice: () => setNotice(null),
-        playTrack,
-        switchSource,
-        togglePlay,
-        seekTo,
-        setVolume,
-        toggleMute,
-        setPlayMode,
-        cyclePlayMode,
-        nextTrack,
-        prevTrack,
-        enqueueTrack,
-        playNextTrack,
-        removeQueueItem,
-        moveQueueItem,
-        clearQueue,
-        updateActiveTrack,
-      }}
-    >
-      {children}
+  const contextValue = useMemo<PlayerContextValue>(
+    () => ({
+      activeTrack,
+      activeVariant,
+      isPlaying,
+      volume,
+      muted,
+      playMode,
+      queue,
+      queueIndex,
+      queueOwner,
+      showVideoDrawer,
+      playbackNotice,
+      playbackNoticeNeedsLogin,
+      noticeProvider,
+      audioSettings,
+      updateAudioSettings,
+      setShowVideoDrawer,
+      clearNotice,
+      playTrack,
+      switchSource,
+      togglePlay,
+      seekTo,
+      seekBy,
+      setVolume,
+      toggleMute,
+      setPlayMode,
+      cyclePlayMode,
+      nextTrack,
+      prevTrack,
+      enqueueTrack,
+      playNextTrack,
+      removeQueueItem,
+      moveQueueItem,
+      clearQueue,
+      updateActiveTrack,
+    }),
+    [
+      activeTrack,
+      activeVariant,
+      isPlaying,
+      volume,
+      muted,
+      playMode,
+      queue,
+      queueIndex,
+      queueOwner,
+      showVideoDrawer,
+      playbackNotice,
+      playbackNoticeNeedsLogin,
+      noticeProvider,
+      audioSettings,
+      updateAudioSettings,
+      clearNotice,
+      playTrack,
+      switchSource,
+      togglePlay,
+      seekTo,
+      seekBy,
+      setVolume,
+      toggleMute,
+      setPlayMode,
+      cyclePlayMode,
+      nextTrack,
+      prevTrack,
+      enqueueTrack,
+      playNextTrack,
+      removeQueueItem,
+      moveQueueItem,
+      clearQueue,
+      updateActiveTrack,
+    ],
+  );
 
-      {/* Persistent YouTube IFrame container (offscreen real dimensions + floating mini-player) */}
-      <div
-        className={
-          showVideoDrawer && activeVariant?.provider === 'ytmusic'
-            ? 'fixed bottom-16 right-4 z-40 w-80 aspect-video rounded-lg overflow-hidden border border-[var(--border)] bg-black shadow-2xl'
-            : 'fixed -left-[9999px] bottom-0 w-[240px] h-[135px] overflow-hidden pointer-events-none'
-        }
-      >
-        <div ref={ytContainerRef} className="w-full h-full" />
-      </div>
+  const timeValue = useMemo<PlayerTimeContextValue>(
+    () => ({ currentTimeMs, durationMs }),
+    [currentTimeMs, durationMs],
+  );
+
+  return (
+    <PlayerContext.Provider value={contextValue}>
+      <PlayerTimeContext.Provider value={timeValue}>
+        {children}
+
+        {/* Persistent YouTube IFrame container (offscreen real dimensions + floating mini-player) */}
+        <div
+          className={
+            showVideoDrawer && activeVariant?.provider === 'ytmusic'
+              ? 'fixed bottom-16 right-4 z-40 w-80 aspect-video rounded-lg overflow-hidden border border-[var(--border)] bg-black shadow-2xl'
+              : 'fixed -left-[9999px] bottom-0 w-[240px] h-[135px] overflow-hidden pointer-events-none'
+          }
+        >
+          <div ref={ytContainerRef} className="w-full h-full" />
+        </div>
+      </PlayerTimeContext.Provider>
     </PlayerContext.Provider>
   );
 }
@@ -1878,4 +2317,8 @@ export function usePlayer() {
   const ctx = useContext(PlayerContext);
   if (!ctx) throw new Error('usePlayer must be used inside PlayerProvider');
   return ctx;
+}
+
+export function usePlayerTime() {
+  return useContext(PlayerTimeContext);
 }

@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { isSameOriginAudioUrl } from './playback';
 
 export interface DualDeckCallbacks {
@@ -16,6 +17,7 @@ interface ManagedDeck {
   gainNode: GainNode | null;
   sourceNode: MediaElementAudioSourceNode | null;
   fadeTimer: number | null;
+  rampFrame: number | null;
 }
 
 /**
@@ -40,8 +42,12 @@ export class DualDeckAudioEngine {
   private crossfadeSec = 2.5;
   private playSeq = 0;
   private crossfadeFiredForSeq = -1;
-  private corsRampRaf: number | null = null;
   private pauseTimer: number | null = null;
+  private rejectPendingLoad: ((error: Error) => void) | null = null;
+
+  private cancelPendingLoad() {
+    this.rejectPendingLoad?.(new DOMException('Playback superseded', 'AbortError'));
+  }
 
   constructor(callbacks: DualDeckCallbacks) {
     this.callbacks = callbacks;
@@ -94,7 +100,12 @@ export class DualDeckAudioEngine {
     el.addEventListener('error', () => {
       if (this.activeSlot !== slot) return;
       if (!el.getAttribute('src')) return;
-      this.callbacks.onError(el.error);
+      // A single failure may emit an error event AND reject play().
+      if (this.rejectPendingLoad) {
+        this.rejectPendingLoad(new Error(el.error?.message || tr('音频加载失败')));
+      } else {
+        this.callbacks.onError(el.error);
+      }
     });
 
     return {
@@ -103,6 +114,7 @@ export class DualDeckAudioEngine {
       gainNode: null,
       sourceNode: null,
       fadeTimer: null,
+      rampFrame: null,
     };
   }
 
@@ -182,6 +194,10 @@ export class DualDeckAudioEngine {
   }
 
   private clearDeckFadeTimer(deck: ManagedDeck) {
+    if (deck.rampFrame !== null) {
+      window.cancelAnimationFrame(deck.rampFrame);
+      deck.rampFrame = null;
+    }
     if (deck.fadeTimer !== null) {
       window.clearTimeout(deck.fadeTimer);
       deck.fadeTimer = null;
@@ -228,12 +244,12 @@ export class DualDeckAudioEngine {
       const t = Math.min(1, (nowMs - startMs) / durMs);
       deck.el.volume = Math.max(0, startVol * (1 - t));
       if (t < 1 && !deck.el.paused) {
-        this.corsRampRaf = window.requestAnimationFrame(step);
+        deck.rampFrame = window.requestAnimationFrame(step);
       } else {
         this.hardStopDeck(deck);
       }
     };
-    this.corsRampRaf = window.requestAnimationFrame(step);
+    deck.rampFrame = window.requestAnimationFrame(step);
   }
 
   public setVolume(vol: number) {
@@ -282,6 +298,7 @@ export class DualDeckAudioEngine {
     opts: {
       resumeMs?: number;
       fadeDurationSec?: number;
+      loadTimeoutMs?: number;
     } = {},
   ): Promise<void> {
     if (this.pauseTimer !== null) {
@@ -289,12 +306,14 @@ export class DualDeckAudioEngine {
       this.pauseTimer = null;
     }
 
+    this.cancelPendingLoad();
     const seq = ++this.playSeq;
     this.crossfadeFiredForSeq = -1;
 
     const useWebAudio = isSameOriginAudioUrl(url) && this.ensureWebAudioGraph();
     if (useWebAudio && this.ctx && this.ctx.state === 'suspended') {
       await this.ctx.resume().catch(() => {});
+      if (seq !== this.playSeq) throw new DOMException('Playback superseded', 'AbortError');
     }
 
     const prevSlot = this.activeSlot;
@@ -360,11 +379,33 @@ export class DualDeckAudioEngine {
       }
     }
 
-    await deck.el.play();
-    if (this.playSeq !== seq) {
-      this.hardStopDeck(deck);
-      return;
-    }
+    const loadTimeoutMs = opts.loadTimeoutMs ?? 6500;
+    await new Promise<void>((resolve, reject) => {
+      let timer: number | undefined;
+      const finish = (error?: Error) => {
+        if (this.rejectPendingLoad !== fail) return;
+        this.rejectPendingLoad = null;
+        if (timer !== undefined) window.clearTimeout(timer);
+        if (error) reject(error);
+        else resolve();
+      };
+      const fail = (error: Error) => finish(error);
+      this.rejectPendingLoad = fail;
+      if (loadTimeoutMs > 0) {
+        timer = window.setTimeout(() => {
+          fail(new Error(tr('音频流加载超时')));
+          this.hardStopDeck(deck);
+        }, loadTimeoutMs);
+      }
+      try {
+        deck.el.play().then(() => finish(), fail);
+      } catch (err) {
+        fail(err instanceof Error ? err : new Error(tr('音频加载失败')));
+      }
+    });
+
+    // A newer request can already own the same element.
+    if (seq !== this.playSeq) throw new DOMException('Playback superseded', 'AbortError');
 
     // Ramp incoming deck up smoothly
     if (nextSlot !== 'cors' && deck.gainNode && this.ctx) {
@@ -377,18 +418,17 @@ export class DualDeckAudioEngine {
       );
       deck.gainNode.gain.linearRampToValueAtTime(1, now + rampSec);
     } else if (fadeSec > 0) {
-      const targetVol = this.masterVolume;
       const startMs = performance.now();
       const durMs = fadeSec * 1000;
       const step = (nowMs: number) => {
         if (this.playSeq !== seq || this.activeSlot !== nextSlot) return;
         const t = Math.min(1, (nowMs - startMs) / durMs);
-        deck.el.volume = targetVol * t;
+        deck.el.volume = this.masterVolume * t;
         if (t < 1 && !deck.el.paused) {
-          this.corsRampRaf = window.requestAnimationFrame(step);
+          deck.rampFrame = window.requestAnimationFrame(step);
         }
       };
-      this.corsRampRaf = window.requestAnimationFrame(step);
+      deck.rampFrame = window.requestAnimationFrame(step);
     } else {
       deck.el.volume = this.masterVolume;
     }
@@ -460,6 +500,7 @@ export class DualDeckAudioEngine {
   }
 
   public stop(fadeOutSec = 0) {
+    this.cancelPendingLoad();
     this.playSeq++;
     if (this.pauseTimer !== null) {
       window.clearTimeout(this.pauseTimer);
@@ -477,10 +518,6 @@ export class DualDeckAudioEngine {
 
   public dispose() {
     this.stop(0);
-    if (this.corsRampRaf !== null) {
-      window.cancelAnimationFrame(this.corsRampRaf);
-      this.corsRampRaf = null;
-    }
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;

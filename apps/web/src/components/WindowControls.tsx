@@ -1,3 +1,4 @@
+import { tr } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { Copy, Minus, Power, Square } from 'lucide-react';
 
@@ -36,12 +37,12 @@ export function WindowControls({
   return (
     <div
       ref={rootRef}
-      className="fixed top-0 right-5 z-[60] h-[var(--workspace-topbar-height)] flex items-center no-drag select-none"
+      className="fixed top-0 right-[var(--workspace-edge)] z-[60] h-[var(--workspace-topbar-height)] flex items-center no-drag select-none"
     >
       <button
         type="button"
         onClick={() => setMenuOpen((v) => !v)}
-        title="窗口控制"
+        title={tr('窗口控制')}
         aria-expanded={menuOpen}
         aria-haspopup="menu"
         className={`h-11 w-11 rounded-full flex items-center justify-center cursor-pointer ${
@@ -68,7 +69,7 @@ export function WindowControls({
             className="w-full h-9 px-3 rounded-[14px] flex items-center gap-2.5 text-[13px] text-[var(--foreground)]/85 hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer transition-colors"
           >
             <Minus size={13.5} strokeWidth={1.9} />
-            <span>最小化</span>
+            <span>{tr('最小化')}</span>
           </button>
 
           <button
@@ -85,7 +86,7 @@ export function WindowControls({
             ) : (
               <Square size={12.5} strokeWidth={1.9} />
             )}
-            <span>{maximized ? '还原窗口' : '最大化'}</span>
+            <span>{maximized ? tr('还原窗口') : tr('最大化')}</span>
           </button>
 
           <div className="my-1 border-t border-[var(--border)]" />
@@ -100,7 +101,7 @@ export function WindowControls({
             className="w-full h-9 px-3 rounded-[14px] flex items-center gap-2.5 text-[13px] text-rose-500 hover:bg-rose-500/12 cursor-pointer transition-colors"
           >
             <Power size={13.5} strokeWidth={1.9} />
-            <span>{closeToTray ? '收起至托盘' : '关闭窗口'}</span>
+            <span>{closeToTray ? tr('收起至托盘') : tr('关闭窗口')}</span>
           </button>
         </div>
       )}

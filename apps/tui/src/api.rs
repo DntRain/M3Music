@@ -137,7 +137,7 @@ impl M3Client {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("无法启动本地 M3 服务: {e}"))?;
+            .map_err(|e| format!("无法启动本地 Aoko Music 服务: {e}"))?;
 
         let guard = ServerGuard { child: Some(child) };
         let client = Self::new(format!("http://127.0.0.1:{port}"))?;
@@ -149,7 +149,7 @@ impl M3Client {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
 
-        Err("M3 服务端启动超时".to_string())
+        Err("Aoko Music 服务端启动超时".to_string())
     }
 
     pub async fn get_providers(&self) -> Result<Vec<ProviderPublicState>, String> {

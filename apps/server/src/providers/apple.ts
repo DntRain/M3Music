@@ -11,6 +11,8 @@ import type {
   MusicProvider,
   ProviderCloudPlaylistTracksResult,
   ProviderMetadataResult,
+  ProviderRadioFeedResult,
+  ProviderRadioOptions,
   ProviderRecommendationShelf,
   ProviderRuntimeContext,
   ProviderSearchOptions,
@@ -426,6 +428,106 @@ export const appleMusicProvider: MusicProvider = {
     return items.length > 0
       ? [{ id: 'apple_charts', title: `Apple Music 热门 (${sf.toUpperCase()})`, items }]
       : [];
+  },
+
+  async getRadioFeed(
+    ctx: ProviderRuntimeContext,
+    opts: ProviderRadioOptions,
+  ): Promise<ProviderRadioFeedResult> {
+    const { mediaUserToken, developerToken } = getAppleCredentials(ctx.config);
+    const sf = resolveAppleAmpStorefront(ctx.config);
+    const loggedIn = Boolean(mediaUserToken && developerToken);
+    const limit = Math.min(Math.max(opts.limit, 1), 30);
+    const seq = opts.cursor?.startsWith('apple_radio:')
+      ? Number(opts.cursor.split(':')[1] ?? 0)
+      : 0;
+
+    // 1) Style or Seed discovery directly on Apple Music / iTunes
+    if ((opts.style || opts.seedTrack) && appleMusicProvider.search) {
+      const term = opts.style?.trim()
+        ? opts.style.trim()
+        : opts.seedTrack!.artists[0]?.trim() || opts.seedTrack!.title;
+      if (term) {
+        const sr = await appleMusicProvider.search(
+          term,
+          Math.max(limit, 25),
+          ctx,
+          { page: 1 + (seq % 4) },
+        );
+        const list = (Array.isArray(sr) ? sr : sr.items)
+          .filter(
+            (x) =>
+              x.providerTrackId !== opts.seedTrack?.providerTrackId &&
+              !opts.excludeProviderIds?.has(x.providerTrackId),
+          )
+          .sort(() => Math.random() - 0.5);
+        if (list.length > 0) {
+          return {
+            items: list.slice(0, limit),
+            nextCursor: `apple_radio:${seq + 1}`,
+            reason: opts.style ? `风格 · ${opts.style}` : '相似发现',
+          };
+        }
+      }
+    }
+
+    // 2) Authenticated Apple Music recent played tracks
+    if (developerToken && loggedIn) {
+      try {
+        const recRes = await fetch(
+          'https://amp-api.music.apple.com/v1/me/recent/played/tracks?limit=30',
+          {
+            headers: buildAppleAmpHeaders(developerToken, mediaUserToken),
+            signal: ctx.signal,
+          },
+        );
+        if (recRes.ok) {
+          const json = (await recRes.json()) as { data?: AppleAmpSongItem[] };
+          const items = (json.data ?? [])
+            .map((s) => mapAppleAmpSongToVariant(s, sf, true))
+            .filter((x): x is SourceVariant => x !== null)
+            .filter((x) => !opts.excludeProviderIds?.has(x.providerTrackId))
+            .sort(() => Math.random() - 0.5);
+          if (items.length >= 4) {
+            return {
+              items: items.slice(0, limit),
+              nextCursor: `apple_radio:${seq + 1}`,
+              reason: '个人漫游',
+            };
+          }
+        }
+      } catch (err) {
+        if (ctx.signal?.aborted) throw err;
+      }
+    }
+
+    // 3) Curated mood/genre discovery fallback (no hot charts)
+    const discoveryTerms = [
+      'indie pop',
+      'city pop',
+      'r&b soul',
+      'chill acoustic',
+      'jazz lo-fi',
+      'dream pop',
+    ];
+    const term =
+      discoveryTerms[
+        (seq + Math.floor(Math.random() * discoveryTerms.length)) %
+          discoveryTerms.length
+      ]!;
+    if (appleMusicProvider.search) {
+      const sr = await appleMusicProvider.search(term, Math.max(limit, 20), ctx);
+      const list = (Array.isArray(sr) ? sr : sr.items)
+        .filter((x) => !opts.excludeProviderIds?.has(x.providerTrackId))
+        .sort(() => Math.random() - 0.5);
+      return {
+        items: list.slice(0, limit),
+        nextCursor: `apple_radio:${seq + 1}`,
+        reason: `风格 · ${term}`,
+      };
+    }
+
+    return { items: [] };
   },
 
   async listUserPlaylists(

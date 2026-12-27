@@ -8,6 +8,8 @@ import {
 import {
   DEFAULT_USER_AGENT,
   type MusicProvider,
+  type ProviderRadioFeedResult,
+  type ProviderRadioOptions,
   type ProviderRuntimeContext,
   type ProviderSearchOptions,
   type ProviderSearchPageResult,
@@ -105,6 +107,181 @@ export const neteaseProvider: MusicProvider = {
     return {
       items,
       hasMore: songs.length >= limit,
+    };
+  },
+
+  async getRadioFeed(
+    ctx: ProviderRuntimeContext,
+    opts: ProviderRadioOptions,
+  ): Promise<ProviderRadioFeedResult> {
+    const limit = Math.min(Math.max(opts.limit, 1), 25);
+
+    const mapNetEaseSong = (s: NetEaseSong): SourceVariant | null => {
+      if (!s.id || !s.name) return null;
+      const pic = s.album?.picUrl;
+      const cleanPic =
+        pic && !pic.includes(NETEASE_PLACEHOLDER_ID)
+          ? pic.replace(/^http:\/\//, 'https://')
+          : undefined;
+      const artists =
+        s.artists?.map((a) => a.name?.trim() ?? '').filter(Boolean) ?? [];
+      return {
+        provider: 'netease',
+        providerTrackId: String(s.id),
+        title: s.name,
+        artists: artists.length > 0 ? artists : ['未知艺人'],
+        album: s.album?.name?.trim() || undefined,
+        coverUrl: cleanPic,
+        durationMs: s.duration || undefined,
+        playbackKind: 'external',
+        externalUrl: `https://music.163.com/#/song?id=${s.id}`,
+        qualityLabel: '网易云推荐',
+      };
+    };
+
+    const fetchSimiSongs = async (songId: string): Promise<SourceVariant[]> => {
+      const res = await fetch(
+        `https://music.163.com/api/v1/discovery/simiSong?songid=${encodeURIComponent(songId)}&limit=${Math.max(limit, 15)}`,
+        { headers: NETEASE_HEADERS, signal: ctx.signal },
+      );
+      if (!res.ok) return [];
+      const json = (await res.json()) as { songs?: NetEaseSong[] };
+      return (json.songs ?? [])
+        .map(mapNetEaseSong)
+        .filter((x): x is SourceVariant => x !== null);
+    };
+
+    // 1) Style-based roaming -> search style tracks, then chain simiSong
+    if (opts.style && !opts.cursor && neteaseProvider.search) {
+      const styleQuery = opts.style.trim();
+      if (styleQuery) {
+        try {
+          const sr = await neteaseProvider.search(styleQuery, 15, ctx);
+          const list = (Array.isArray(sr) ? sr : sr.items)
+            .filter((s) => !opts.excludeProviderIds?.has(s.providerTrackId))
+            .sort(() => Math.random() - 0.5);
+          if (list.length > 0) {
+            const anchor = list[0]!;
+            const simi = await fetchSimiSongs(anchor.providerTrackId);
+            const seen = new Set<string>();
+            const merged: SourceVariant[] = [];
+            for (const item of [...simi, ...list]) {
+              if (seen.has(item.providerTrackId)) continue;
+              seen.add(item.providerTrackId);
+              merged.push(item);
+            }
+            const nextSeed = merged[merged.length - 1]?.providerTrackId;
+            return {
+              items: merged.slice(0, limit),
+              ...(nextSeed ? { nextCursor: `ncm_simi:${nextSeed}` } : {}),
+              reason: `风格 · ${styleQuery}`,
+            };
+          }
+        } catch (err) {
+          if (ctx.signal?.aborted) throw err;
+        }
+      }
+    }
+
+    // 2) Seed-based or cursor-chained similar song roaming
+    let seedId: string | undefined;
+    if (opts.cursor?.startsWith('ncm_simi:')) {
+      seedId = opts.cursor.slice('ncm_simi:'.length).trim() || undefined;
+    } else if (opts.seedTrack) {
+      if (
+        opts.seedTrack.provider === 'netease' &&
+        opts.seedTrack.providerTrackId
+      ) {
+        seedId = opts.seedTrack.providerTrackId;
+      } else if (neteaseProvider.search) {
+        const q = `${opts.seedTrack.title} ${opts.seedTrack.artists[0] ?? ''}`.trim();
+        if (q) {
+          try {
+            const sr = await neteaseProvider.search(q, 3, ctx);
+            const list = Array.isArray(sr) ? sr : sr.items;
+            seedId = list[0]?.providerTrackId;
+          } catch {
+            // fallback below
+          }
+        }
+      }
+    }
+
+    if (seedId) {
+      const simi = await fetchSimiSongs(seedId);
+      const fresh = simi.filter(
+        (s) =>
+          s.providerTrackId !== seedId &&
+          !opts.excludeProviderIds?.has(s.providerTrackId),
+      );
+      const chosen = (fresh.length > 0 ? fresh : simi).sort(
+        () => Math.random() - 0.5,
+      );
+      if (chosen.length > 0) {
+        const nextSeed = chosen[chosen.length - 1]!.providerTrackId;
+        return {
+          items: chosen.slice(0, limit),
+          nextCursor: `ncm_simi:${nextSeed}`,
+          reason: opts.style ? `风格 · ${opts.style}` : '相似漫游',
+        };
+      }
+    }
+
+    // 3) Last-resort personalized discovery fallback
+    const res = await fetch(
+      'https://music.163.com/api/personalized/newsong?limit=30',
+      { headers: NETEASE_HEADERS, signal: ctx.signal },
+    );
+    if (!res.ok) return { items: [] };
+    const json = (await res.json()) as {
+      result?: Array<{
+        id?: number;
+        name?: string;
+        picUrl?: string;
+        song?: NetEaseSong;
+      }>;
+    };
+
+    const pool: SourceVariant[] = [];
+    for (const entry of json.result ?? []) {
+      const song: NetEaseSong = {
+        ...(entry.song ?? {}),
+        id: entry.song?.id ?? entry.id,
+        name: entry.song?.name ?? entry.name,
+        album: {
+          ...(entry.song?.album ?? {}),
+          picUrl: entry.song?.album?.picUrl ?? entry.picUrl,
+        },
+      };
+      const mapped = mapNetEaseSong(song);
+      if (mapped) pool.push(mapped);
+    }
+
+    const shuffled = pool.sort(() => Math.random() - 0.5);
+    let finalItems = shuffled;
+
+    // Expand with simiSong from a random pick so subsequent refreshes feel diverse
+    if (shuffled.length > 0) {
+      const anchor = shuffled[0]!;
+      try {
+        const simi = await fetchSimiSongs(anchor.providerTrackId);
+        if (simi.length > 0) {
+          const seen = new Set(simi.map((s) => s.providerTrackId));
+          finalItems = [
+            ...simi,
+            ...shuffled.filter((s) => !seen.has(s.providerTrackId)),
+          ].sort(() => Math.random() - 0.5);
+        }
+      } catch {
+        // keep personalized newsong list
+      }
+    }
+
+    const nextSeed = finalItems[0]?.providerTrackId;
+    return {
+      items: finalItems.slice(0, limit),
+      ...(nextSeed ? { nextCursor: `ncm_simi:${nextSeed}` } : {}),
+      reason: '网易云精选漫游',
     };
   },
 

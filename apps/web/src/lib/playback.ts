@@ -217,3 +217,10 @@ export const PROVIDER_SHORT_NAME: Record<ProviderId, string> = {
   lastfm: 'Last.fm',
   lrclib: 'LRCLIB',
 };
+
+// Keep the active track and its successors together as radio extends a long queue.
+export function queueWindow<T>(tracks: T[], index: number) {
+  const limit = 100;
+  const start = Math.max(0, Math.min(index, tracks.length - limit));
+  return { tracks: tracks.slice(start, start + limit), index: index - start, start };
+}

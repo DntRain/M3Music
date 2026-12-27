@@ -1,3 +1,4 @@
+import { getLanguage, tr, trackCount } from '../lib/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -18,10 +19,8 @@ import {
   ListEnd,
   ListPlus,
   Loader2,
-  Maximize2,
   Music2,
   PanelLeft,
-  PanelRight,
   Pause,
   Play,
   RefreshCw,
@@ -33,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AI_MODEL_LABELS,
   detectMusicUrl,
   looksLikeNaturalLanguageQuery,
   normalizeTrackText,
@@ -58,6 +58,7 @@ import {
 import { ChatMarkdown } from './ChatMarkdown';
 import { CoverArt } from './CoverArt';
 import { HarkClock } from './HarkClock';
+import { TrackCard, type TrackCardProps } from './TrackCard';
 import {
   EMPTY_PRO_SEARCH_FIELDS,
   ProSearchConsole,
@@ -66,6 +67,7 @@ import {
 } from './ProSearchConsole';
 import { HarkTopModeSwitcher, type TopCapsuleMode } from './SidebarHubView';
 import { ProviderBadge } from './ProviderBadge';
+import { ProviderIcon } from './ProviderIcon';
 import {
   buildSourcePreset,
   detectActivePreset,
@@ -82,27 +84,15 @@ import {
 
 function formatShortModelLabel(model?: string): string {
   const m = (model || '').trim().toLowerCase();
-  if (!m || m === 'fast') return 'Quick Fast';
-  if (m === 'balanced') return 'Quick Balanced';
-  if (m === 'smart') return 'Quick Smart';
-  if (m === 'advanced') return 'Quick Advanced';
-  const base = (model || '').includes('/')
-    ? (model || '').split('/').pop() || (model || '')
-    : model || 'Quick Fast';
-  return base;
-}
-
-function getTimeGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 5 || hour >= 22) return '夜深了';
-  if (hour < 12) return '早上好';
-  if (hour < 18) return '下午好';
-  return '晚上好';
+  if (Object.hasOwn(AI_MODEL_LABELS, m)) {
+    return AI_MODEL_LABELS[m as keyof typeof AI_MODEL_LABELS];
+  }
+  return model?.split('/').pop() || 'AI';
 }
 
 function formatChatDayDivider(ts: number): string {
   try {
-    return new Intl.DateTimeFormat('zh-CN', {
+    return new Intl.DateTimeFormat(getLanguage(), {
       month: 'long',
       day: 'numeric',
       weekday: 'long',
@@ -120,6 +110,7 @@ const HANDOFF_STEPS = [
 
 function ChatComposerCard({
   input,
+  placeholder,
   onInputChange,
   onSend,
   onAbort,
@@ -127,9 +118,9 @@ function ChatComposerCard({
   includeNowPlaying,
   onToggleIncludeNowPlaying,
   activeTrack,
-  placeholder,
 }: {
   input: string;
+  placeholder: string;
   onInputChange: (v: string) => void;
   onSend: (text: string) => void;
   onAbort: () => void;
@@ -137,17 +128,7 @@ function ChatComposerCard({
   includeNowPlaying: boolean;
   onToggleIncludeNowPlaying: () => void;
   activeTrack: CanonicalTrack | null;
-  placeholder: string;
 }) {
-  const taRef = useRef<HTMLTextAreaElement | null>(null);
-
-  useEffect(() => {
-    const ta = taRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`;
-  }, [input]);
-
   return (
     <form
       onSubmit={(e) => {
@@ -156,15 +137,14 @@ function ChatComposerCard({
           onSend(input.trim());
         }
       }}
-      className="m3-hark-composer w-full max-w-[var(--composer-max-width)] mx-auto min-h-[48px] pl-4 pr-1.5 py-1.5 flex items-end gap-2"
+      className="m3-chat-composer w-full max-w-[var(--composer-max-width)] mx-auto min-h-12 pl-4 pr-1.5 py-1.5 flex items-end gap-2"
     >
       <textarea
-        ref={taRef}
         rows={1}
         value={input}
         onChange={(e) => onInputChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             if (!loading && input.trim()) {
               onSend(input.trim());
@@ -172,23 +152,23 @@ function ChatComposerCard({
           }
         }}
         placeholder={placeholder}
-        className="flex-1 min-w-0 min-h-[36px] max-h-[144px] py-[7px] resize-none overflow-y-auto m3-no-scrollbar bg-transparent text-[15px] leading-[22px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
+        className="flex-1 min-w-0 field-sizing-content min-h-[36px] max-h-[144px] py-[7px] resize-none overflow-y-auto m3-no-scrollbar bg-transparent text-[15px] leading-[22px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
       />
 
-      <div className="flex items-center gap-1.5 shrink-0 pb-[1px]">
+      <div className="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
           onClick={onToggleIncludeNowPlaying}
           title={
             includeNowPlaying
               ? activeTrack
-                ? `已关联正在播放：${activeTrack.title}`
-                : '已开启关联当前播放'
-              : '点击关联当前播放曲目'
+                ? tr('已关联正在播放：{0}', activeTrack.title)
+                : tr('已开启关联当前播放')
+              : tr('点击关联当前播放曲目')
           }
           className={`h-9 rounded-full text-[12px] inline-flex items-center cursor-pointer transition-colors min-w-0 m3-press ${
             includeNowPlaying && activeTrack
-              ? 'px-3 gap-1.5 bg-[var(--foreground)]/[0.08] text-[var(--foreground)]'
+              ? 'w-9 justify-center @min-[440px]:w-auto @min-[440px]:px-3 gap-1.5 bg-[var(--foreground)]/[0.08] text-[var(--foreground)]'
               : includeNowPlaying
                 ? 'w-9 justify-center bg-[var(--foreground)]/[0.08] text-[var(--foreground)]'
                 : 'w-9 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]'
@@ -196,7 +176,7 @@ function ChatComposerCard({
         >
           <Music2 size={14} className="shrink-0" />
           {includeNowPlaying && activeTrack && (
-            <span className="truncate max-w-[108px]">{activeTrack.title}</span>
+            <span className="hidden @min-[440px]:inline-block truncate max-w-[108px]">{activeTrack.title}</span>
           )}
         </button>
 
@@ -204,7 +184,7 @@ function ChatComposerCard({
           <button
             type="button"
             onClick={onAbort}
-            title="停止生成"
+            title={tr('停止生成')}
             className="w-9 h-9 rounded-full m3-hark-cta flex items-center justify-center cursor-pointer shrink-0"
           >
             <Square size={10.5} fill="currentColor" />
@@ -213,7 +193,7 @@ function ChatComposerCard({
           <button
             type="submit"
             disabled={!input.trim()}
-            title="发送 (Enter)"
+            title={tr('发送 (Enter)')}
             className="w-9 h-9 rounded-full m3-hark-cta disabled:opacity-25 flex items-center justify-center cursor-pointer shrink-0"
           >
             <ArrowUp size={15.5} strokeWidth={2.2} />
@@ -251,7 +231,7 @@ function ChatMusicPanel({
   const tracks = message.tracks ?? [];
   if (tracks.length === 0) return null;
 
-  const panelTitle = message.action?.playlistName || 'AI 精选';
+  const panelTitle = message.action?.playlistName || tr('AI 精选');
   const leadBackdropUrl = proxyImageUrl(tracks[0]?.coverUrl);
 
   const handleQueueAll = () => {
@@ -268,7 +248,7 @@ function ChatMusicPanel({
     try {
       await onSavePlaylist(
         message.id,
-        message.action?.playlistName || `AI 歌单 ${new Date().toLocaleDateString()}`,
+        message.action?.playlistName || tr('AI 歌单 {0}', new Date().toLocaleDateString(getLanguage())),
         tracks,
       );
     } finally {
@@ -292,7 +272,7 @@ function ChatMusicPanel({
             {panelTitle}
           </span>
           <span className="text-[11px] font-mono tabular-nums text-[var(--muted-foreground)] shrink-0">
-            {tracks.length} 首
+            {trackCount(tracks.length)}
           </span>
         </div>
 
@@ -427,7 +407,7 @@ function ChatMusicPanel({
                     e.stopPropagation();
                     playNextTrack(track);
                   }}
-                  title="下一首播放"
+                  title={tr('下一首播放')}
                   className="p-1.5 rounded-md opacity-0 group-hover:opacity-100 text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer transition-opacity"
                 >
                   <ListEnd size={13} />
@@ -438,7 +418,7 @@ function ChatMusicPanel({
                     e.stopPropagation();
                     onToggleSave(track);
                   }}
-                  title={isSaved ? '取消收藏' : '收藏'}
+                  title={isSaved ? tr('取消收藏') : tr('收藏')}
                   className={`p-1.5 rounded-md cursor-pointer transition-opacity ${
                     isSaved
                       ? 'opacity-100 text-[var(--primary)]'
@@ -490,23 +470,25 @@ export function SearchWorkspace({
   onOpenPalette,
   aiConfig,
   chatMessages,
+  chatInput,
+  onChatInputChange,
+  includeNowPlayingContext,
+  onToggleIncludeNowPlayingContext,
   chatLoading,
   chatError,
   chatThinkingLevel: _chatThinkingLevel,
   onChatThinkingLevelChange: _onChatThinkingLevelChange,
-  includeNowPlayingContext,
-  onToggleIncludeNowPlayingContext,
   onSendChat,
   onAbortChat,
   onRetryLastChat,
   onSaveChatPlaylist,
   onAskAiAboutQuery,
+  focusCard,
+  onOpenDetails,
   recentTracks = [],
   onOpenNowPlaying,
   selectedTrackId,
   onInspectTrack,
-  inspectorOpen,
-  onToggleInspector,
   savedIds,
   onToggleSave,
   playlists,
@@ -545,12 +527,14 @@ export function SearchWorkspace({
   onOpenPalette: () => void;
   aiConfig: AiChatConfigPublic | null;
   chatMessages: ChatMessageRecord[];
+  chatInput: string;
+  onChatInputChange: (value: string) => void;
+  includeNowPlayingContext: boolean;
+  onToggleIncludeNowPlayingContext: () => void;
   chatLoading: boolean;
   chatError: string | null;
   chatThinkingLevel: GeminiThinkingLevel;
   onChatThinkingLevelChange: (lvl: GeminiThinkingLevel) => void;
-  includeNowPlayingContext: boolean;
-  onToggleIncludeNowPlayingContext: () => void;
   onSendChat: (text: string) => void;
   onAbortChat: () => void;
   onRetryLastChat?: () => void;
@@ -560,12 +544,12 @@ export function SearchWorkspace({
     tracks: CanonicalTrack[],
   ) => Promise<void>;
   onAskAiAboutQuery: (prompt: string) => void;
+  focusCard: TrackCardProps | null;
+  onOpenDetails: (track: CanonicalTrack) => void;
   recentTracks?: CanonicalTrack[];
   onOpenNowPlaying?: () => void;
   selectedTrackId?: string;
   onInspectTrack: (track: CanonicalTrack) => void;
-  inspectorOpen: boolean;
-  onToggleInspector: () => void;
   savedIds: Set<string>;
   onToggleSave: (track: CanonicalTrack) => void;
   playlists: Playlist[];
@@ -581,7 +565,6 @@ export function SearchWorkspace({
     enqueueTrack,
   } = usePlayer();
   const [viewMode, setViewMode] = useState<'canonical' | 'flat'>('canonical');
-  const [chatInput, setChatInput] = useState('');
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [handoffStepIdx, setHandoffStepIdx] = useState(0);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -752,13 +735,31 @@ export function SearchWorkspace({
     return () => window.clearInterval(timer);
   }, [chatLoading]);
 
+  const showChatWelcome = sessionMode === 'chat' && chatMessages.length === 0 && !chatLoading;
+  const chatShell = compactMode ? 'm3-hark-stream-shell' : 'm3-chat-column';
   useEffect(() => {
-    if (sessionMode !== 'chat' || !chatScrollRef.current) return;
-    chatScrollRef.current.scrollTo({
-      top: chatScrollRef.current.scrollHeight,
-      behavior: 'smooth',
+    const viewport = chatScrollRef.current;
+    if (sessionMode !== 'chat' || !viewport) return;
+    viewport.scrollTo({
+      top: showChatWelcome ? 0 : viewport.scrollHeight,
+      behavior: showChatWelcome ? 'instant' : 'smooth',
     });
-  }, [sessionMode, chatMessages.length, chatLoading]);
+  }, [sessionMode, showChatWelcome, chatMessages.length, chatLoading]);
+
+  // Keep the last message in view as the composer grows, unless the reader scrolled up.
+  useEffect(() => {
+    const viewport = chatScrollRef.current;
+    if (sessionMode !== 'chat' || showChatWelcome || !viewport) return;
+    let height = viewport.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (viewport.scrollHeight - viewport.scrollTop - height <= 2) {
+        viewport.scrollTop = viewport.scrollHeight;
+      }
+      height = viewport.clientHeight;
+    });
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [sessionMode, showChatWelcome]);
 
   const isMultiSource =
     sourceSelection.mode === 'multi' && sourceSelection.providers.length > 1;
@@ -954,11 +955,7 @@ export function SearchWorkspace({
         const track = visibleTracks[focusedIdx];
         if (!track) return;
         e.preventDefault();
-        if (inspectorOpen && selectedTrackId === track.canonicalId) {
-          onToggleInspector();
-        } else {
-          onInspectTrack(track);
-        }
+        onOpenDetails(track);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -970,12 +967,10 @@ export function SearchWorkspace({
     visibleTracks,
     focusedIdx,
     activeProviderFilter,
-    inspectorOpen,
-    selectedTrackId,
     playTrack,
     playNextTrack,
     onInspectTrack,
-    onToggleInspector,
+    onOpenDetails,
   ]);
 
   const focusedTrackId =
@@ -999,11 +994,6 @@ export function SearchWorkspace({
       });
   };
 
-  const focusTrack = activeTrack ?? recentTracks[0] ?? null;
-  const focusIsPlaying =
-    Boolean(focusTrack) &&
-    activeTrack?.canonicalId === focusTrack?.canonicalId &&
-    isPlaying;
   const tasteSeedTitles = recentTracks
     .slice(0, 3)
     .map((t) => `《${t.title}》`)
@@ -1012,67 +1002,59 @@ export function SearchWorkspace({
   const shortModel = formatShortModelLabel(aiConfig?.model);
   const lastMessageId = chatMessages[chatMessages.length - 1]?.id;
 
+  const searchButton = (
+    <button
+      type="button"
+      onClick={onOpenPalette}
+      aria-label={tr('全局搜索与命令')}
+      title={tr('全局搜索与命令 (⌘K)')}
+      className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center cursor-pointer no-drag"
+    >
+      <Search size={16} strokeWidth={1.85} />
+    </button>
+  );
+
   return (
-    <div className="relative flex flex-col flex-1 min-h-0 overflow-hidden bg-transparent">
+    <div className="relative flex flex-col flex-1 min-h-0 bg-transparent">
       {/* Unified Subtle Backdrop (Identical across Chat & Search) */}
       {((sessionMode === 'search' && !result && !loading && !error) ||
-        (sessionMode === 'chat' && chatMessages.length === 0 && !chatLoading)) && (
+        showChatWelcome) && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 m3-hark-atmosphere opacity-65"
         />
       )}
 
-      {/* Hark-inspired Centered Topbar Switcher */}
       <header
-        style={
-          !inspectorOpen
-            ? {
-                paddingRight:
-                  'max(1.5rem, var(--workspace-native-controls-inset))',
-              }
-            : undefined
-        }
-        className="relative z-10 h-[var(--workspace-topbar-height)] pl-5 pr-6 lg:pr-8 flex items-center justify-between gap-3 shrink-0 drag-region"
+        className="relative z-10 m3-workspace-header m3-header-after-sidebar flex items-center justify-between gap-3 shrink-0 drag-region"
       >
         {/* Left: Wide Collapsed -> Sidebar Orb; Narrow Compact -> Hark Search Orb */}
-        <div className="flex items-center min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           {!sidebarOpen && !compactMode && (
             <button
               type="button"
               onClick={onToggleSidebar}
-              title="展开侧栏 (⌘B)"
+              title={tr('展开侧栏 (⌘B)')}
               className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center cursor-pointer no-drag"
             >
               <PanelLeft size={16} strokeWidth={1.85} />
             </button>
           )}
-          {compactMode && (
-            <button
-              type="button"
-              onClick={onOpenPalette}
-              title="全局搜索与命令 (⌘K)"
-              className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center cursor-pointer no-drag"
-            >
-              <Search size={16} strokeWidth={1.85} />
-            </button>
-          )}
+          {compactMode && searchButton}
+          <HarkTopModeSwitcher
+            showHubTab={compactMode}
+            activeMode={sessionMode}
+            onSelectMode={(mode) => {
+              if (onSelectTopMode) {
+                onSelectTopMode(mode);
+              } else if (mode !== 'hub') {
+                onSessionModeChange(mode);
+              }
+            }}
+          />
         </div>
 
-        {/* Center: Hark Pill Switcher — 2 Options (聊天 | 搜歌) Wide, 3 Options (主页 | 聊天 | 搜歌) Narrow */}
-        <HarkTopModeSwitcher
-          showHubTab={compactMode}
-          activeMode={sessionMode}
-          onSelectMode={(mode) => {
-            if (onSelectTopMode) {
-              onSelectTopMode(mode);
-            } else if (mode !== 'hub') {
-              onSessionModeChange(mode);
-            }
-          }}
-        />
-
-        {/* Right: Hark Floating "搜索" Pill (Wide Only) + Inspector Orb */}
+        {/* Search and view controls */}
         <div className="flex items-center justify-end gap-2 shrink-0">
           {sessionMode === 'search' && result && isMultiSource && (
             <button
@@ -1080,7 +1062,7 @@ export function SearchWorkspace({
               onClick={() =>
                 setViewMode((v) => (v === 'canonical' ? 'flat' : 'canonical'))
               }
-              title={viewMode === 'canonical' ? '聚合视图' : '分源视图'}
+              title={viewMode === 'canonical' ? tr('聚合视图') : tr('分源视图')}
               className={`h-11 w-11 rounded-full flex items-center justify-center cursor-pointer no-drag ${
                 viewMode === 'flat'
                   ? 'm3-hark-orb-btn m3-hark-orb-btn-active'
@@ -1095,31 +1077,7 @@ export function SearchWorkspace({
             </button>
           )}
 
-          {!compactMode && (
-            <button
-              type="button"
-              onClick={onOpenPalette}
-              title="全局搜索与命令 (⌘K)"
-              className="h-11 px-5 rounded-full m3-hark-orb-btn text-[15px] font-medium inline-flex items-center justify-center cursor-pointer no-drag"
-            >
-              搜索
-            </button>
-          )}
-
-          {!compactMode && (
-            <button
-              type="button"
-              onClick={onToggleInspector}
-              title={inspectorOpen ? '收起详情' : '展开详情'}
-              className={`h-11 w-11 rounded-full flex items-center justify-center cursor-pointer no-drag ${
-                inspectorOpen
-                  ? 'm3-hark-orb-btn m3-hark-orb-btn-active'
-                  : 'm3-hark-orb-btn'
-              }`}
-            >
-              <PanelRight size={15.5} strokeWidth={1.85} />
-            </button>
-          )}
+          {!compactMode && searchButton}
         </div>
       </header>
 
@@ -1139,16 +1097,9 @@ export function SearchWorkspace({
           {!result && !loading && !error && (
             <div
               ref={searchEmptyRef}
-              className="relative z-10 flex-1 overflow-y-auto m3-no-scrollbar flex flex-col items-center justify-center py-8"
+              className="relative z-10 flex-1 overflow-y-auto m3-no-scrollbar flex flex-col items-center justify-center-safe py-8"
             >
               <div className="m3-hark-stream-shell space-y-4 m3-stage-enter">
-                {/* Quiet Editorial Greeting above the 3 stacked capsules */}
-                <div className="px-1.5 pb-0.5">
-                  <div className="text-[22px] font-normal tracking-[-0.02em] text-[var(--foreground)]/90 select-none">
-                    {getTimeGreeting()}，想找哪首歌
-                  </div>
-                </div>
-
                 <ProSearchConsole
                   mode="hero"
                   fields={proFields}
@@ -1180,7 +1131,7 @@ export function SearchWorkspace({
                       className="h-8 px-4 rounded-full m3-hark-action-btn text-[12.5px] text-[var(--foreground)] inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Sparkles size={12} />
-                      <span>转用 AI 聊天语义找歌 →</span>
+                      <span>{tr('转用 AI 聊天语义找歌 →')}</span>
                     </button>
                   </div>
                 )}
@@ -1218,7 +1169,7 @@ export function SearchWorkspace({
 
               <div
                 ref={searchScrollRef}
-                className="flex-1 overflow-y-auto px-6 lg:px-8 pt-1 pb-10"
+                className="flex-1 overflow-y-auto m3-no-scrollbar px-6 lg:px-8 pt-1 pb-10"
               >
                 <div className="max-w-[var(--workspace-content-max-width)] mx-auto space-y-3">
                   {error && (
@@ -1234,7 +1185,7 @@ export function SearchWorkspace({
                         {result.resolvedUrl ? (
                           <span className="h-5 px-2 rounded-full bg-[var(--accent)] border border-[var(--border)] text-[11px] font-mono text-[var(--foreground)] inline-flex items-center gap-1 shrink-0">
                             <Link2 size={10} className="text-[var(--primary)]" />
-                            <span>链接直达</span>
+                            <span>{tr('链接直达')}</span>
                           </span>
                         ) : null}
 
@@ -1246,8 +1197,8 @@ export function SearchWorkspace({
 
                         {activeEntityTab === 'track' && (
                           <span className="text-[11px] font-mono text-[var(--muted-foreground)] shrink-0">
-                            {visibleTracks.length} 首
-                            {result.fromCache ? ' · 缓存' : ''}
+                            {trackCount(visibleTracks.length)}
+                            {result.fromCache ? tr(' · 缓存') : ''}
                           </span>
                         )}
 
@@ -1255,10 +1206,10 @@ export function SearchWorkspace({
                           <div className="inline-flex items-center rounded-full p-0.5 m3-segmented ml-1">
                             {(
                               [
-                                { id: 'track', label: '单曲' },
-                                { id: 'artist', label: '歌手' },
-                                { id: 'album', label: '专辑' },
-                                { id: 'playlist', label: '歌单' },
+                                { id: 'track', label: tr('单曲') },
+                                { id: 'artist', label: tr('歌手') },
+                                { id: 'album', label: tr('专辑') },
+                                { id: 'playlist', label: tr('歌单') },
                               ] as const
                             ).map((tab) => (
                               <button
@@ -1302,7 +1253,7 @@ export function SearchWorkspace({
                                   fill="currentColor"
                                   className="ml-0.5"
                                 />
-                                <span>全部播放</span>
+                                <span>{tr('全部播放')}</span>
                               </button>
 
                               <button
@@ -1324,7 +1275,7 @@ export function SearchWorkspace({
                                 ) : (
                                   <ListPlus size={11} />
                                 )}
-                                <span>{queuedBatch ? '已入队' : '入队'}</span>
+                                <span>{queuedBatch ? tr('已入队') : tr('入队')}</span>
                               </button>
                             </>
                           )}
@@ -1334,7 +1285,7 @@ export function SearchWorkspace({
                             type="button"
                             onClick={onRefreshSearch}
                             disabled={loading}
-                            title="刷新"
+                            title={tr('刷新')}
                             className="h-7 w-7 rounded-full border border-[var(--border)] bg-[var(--card)]/75 hover:bg-[var(--accent)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center cursor-pointer transition-colors disabled:opacity-40"
                           >
                             <RefreshCw
@@ -1348,13 +1299,14 @@ export function SearchWorkspace({
                           type="button"
                           onClick={() =>
                             onAskAiAboutQuery(
-                              `我刚搜了「${result.query}」，根据这个感觉帮我推荐几首风格相近或延展的好歌`,
+                              tr('我刚搜了「{0}」，根据这个感觉帮我推荐几首风格相近或延展的好歌', result.query),
                             )
                           }
-                          className="h-7 px-2.5 rounded-full border border-[var(--border)] bg-[var(--card)]/75 hover:bg-[var(--accent)] text-[11.5px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          title={tr('找相似')}
+                          aria-label={tr('找相似')}
+                          className="h-7 w-7 rounded-full border border-[var(--border)] bg-[var(--card)]/75 hover:bg-[var(--accent)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          <Sparkles size={11} className="text-[var(--primary)]" />
-                          <span>找相似</span>
+                          <Sparkles size={13} />
                         </button>
                       </div>
                     </div>
@@ -1378,11 +1330,10 @@ export function SearchWorkspace({
                                   type="button"
                                   disabled={!onRetryProvider}
                                   onClick={() => onRetryProvider?.(pid)}
-                                  title={st.error || '点击重试该音源'}
-                                  className="h-6 px-2 rounded-full border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/15 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                  title={`${meta?.name ?? pid}：${st.error || tr('点击重试该音源')}`}
+                                  className="h-6 px-2 rounded-full border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/15 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                                 >
-                                  <span>{meta?.short ?? pid}</span>
-                                  <span>失败</span>
+                                  <ProviderIcon provider={pid} size={12} />
                                   <RotateCcw size={10} />
                                 </button>
                               );
@@ -1396,20 +1347,14 @@ export function SearchWorkspace({
                                     cur === pid ? null : pid,
                                   )
                                 }
-                                title="点击按该音源筛选"
+                                title={tr('{0} · {1} ({2}ms) · 点击筛选', meta?.name ?? pid, trackCount(st.count), st.ms)}
                                 className={`h-6 px-2 rounded-full border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                                   isFiltered
                                     ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--foreground)] font-medium'
                                     : 'border-[var(--border)] bg-[var(--card)]/60 text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]'
                                 }`}
                               >
-                                <span
-                                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                                  style={{
-                                    backgroundColor: meta?.color ?? '#a3a3a3',
-                                  }}
-                                />
-                                <span>{meta?.short ?? pid}</span>
+                                <ProviderIcon provider={pid} size={12} />
                                 <span className="font-mono text-[10px]">
                                   {st.count}
                                 </span>
@@ -1430,10 +1375,11 @@ export function SearchWorkspace({
                             return (
                               <span
                                 key={`pending_${pid}`}
+                                title={tr('{0} 搜索中…', meta?.name ?? pid)}
                                 className="h-6 px-2 rounded-full border border-[var(--border)] bg-[var(--card)]/40 text-[var(--muted-foreground)] inline-flex items-center gap-1.5"
                               >
                                 <Loader2 size={10} className="animate-spin" />
-                                <span>{meta?.short ?? pid}</span>
+                                <ProviderIcon provider={pid} size={12} />
                               </span>
                             );
                           })}
@@ -1455,7 +1401,7 @@ export function SearchWorkspace({
                                 : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                             }`}
                           >
-                            仅可直播
+                            {tr('仅可直播')}
                           </button>
 
                           <button
@@ -1467,7 +1413,7 @@ export function SearchWorkspace({
                                 : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                             }`}
                           >
-                            隐藏翻唱/伴奏
+                            {tr('隐藏翻唱/伴奏')}
                           </button>
 
                           {(activeProviderFilter ||
@@ -1482,7 +1428,7 @@ export function SearchWorkspace({
                               }}
                               className="h-6 px-2 rounded-full text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
                             >
-                              清除筛选
+                              {tr('清除筛选')}
                             </button>
                           )}
                         </div>
@@ -1490,9 +1436,9 @@ export function SearchWorkspace({
                         <div className="inline-flex items-center rounded-full p-0.5 m3-segmented">
                           {(
                             [
-                              { id: 'relevance', label: '综合' },
-                              { id: 'sources', label: '多源' },
-                              { id: 'duration', label: '时长' },
+                              { id: 'relevance', label: tr('综合') },
+                              { id: 'sources', label: tr('多源') },
+                              { id: 'duration', label: tr('时长') },
                             ] as const
                           ).map((opt) => (
                             <button
@@ -1516,7 +1462,7 @@ export function SearchWorkspace({
                   {result && looksLikeNaturalLanguageQuery(result.query) && (
                     <div className="px-3.5 py-2 rounded-xl m3-hark-panel flex items-center justify-between gap-3 text-xs">
                       <span className="text-[var(--muted-foreground)] truncate">
-                        这看起来像在按氛围/场景找歌
+                        {tr('这看起来像在按氛围/场景找歌')}
                       </span>
                       <button
                         type="button"
@@ -1524,7 +1470,7 @@ export function SearchWorkspace({
                         className="h-6 px-2.5 rounded-full m3-hark-action-btn text-[11px] font-medium shrink-0 inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Sparkles size={10} className="text-[var(--primary)]" />
-                        <span>转用 AI Chat →</span>
+                        <span>{tr('转用 AI Chat →')}</span>
                       </button>
                     </div>
                   )}
@@ -1563,8 +1509,8 @@ export function SearchWorkspace({
                         <div className="py-16 text-center space-y-3">
                           <div className="text-xs text-[var(--muted-foreground)]">
                             {result.tracks.length > 0
-                              ? '当前筛选条件下无匹配曲目'
-                              : '无结果'}
+                              ? tr('当前筛选条件下无匹配曲目')
+                              : tr('无结果')}
                           </div>
                           <div className="flex flex-wrap items-center justify-center gap-2">
                             {result.tracks.length > 0 ? (
@@ -1577,7 +1523,7 @@ export function SearchWorkspace({
                                 }}
                                 className="h-7 px-3 rounded-full m3-hark-action-btn text-xs cursor-pointer"
                               >
-                                重置筛选
+                                {tr('重置筛选')}
                               </button>
                             ) : (
                               <>
@@ -1595,7 +1541,7 @@ export function SearchWorkspace({
                                         }
                                         className="h-7 px-3 rounded-full m3-hark-action-btn text-xs cursor-pointer"
                                       >
-                                        切换全源重试
+                                        {tr('切换全源重试')}
                                       </button>
                                     ) : null;
                                   })()}
@@ -1608,7 +1554,7 @@ export function SearchWorkspace({
                                     size={11}
                                     className="text-[var(--primary)]"
                                   />
-                                  <span>转用 AI Chat 语义找歌 →</span>
+                                  <span>{tr('转用 AI Chat 语义找歌 →')}</span>
                                 </button>
                               </>
                             )}
@@ -1693,7 +1639,7 @@ export function SearchWorkspace({
                                   </span>
                                   {topMatchTrack.versionTag && (
                                     <span className="px-1.5 py-[1px] rounded bg-[var(--accent)] border border-[var(--border)] text-[9.5px] font-mono text-[var(--muted-foreground)]">
-                                      {VERSION_LABELS[topMatchTrack.versionTag]}
+                                      {tr(VERSION_LABELS[topMatchTrack.versionTag])}
                                     </span>
                                   )}
                                 </div>
@@ -1760,7 +1706,7 @@ export function SearchWorkspace({
                                   topMatchTrack.canonicalId && isPlaying ? (
                                   <>
                                     <Pause size={11} fill="currentColor" />
-                                    <span>暂停</span>
+                                    <span>{tr('暂停')}</span>
                                   </>
                                 ) : (
                                   <>
@@ -1769,7 +1715,7 @@ export function SearchWorkspace({
                                       fill="currentColor"
                                       className="ml-0.5"
                                     />
-                                    <span>播放</span>
+                                    <span>{tr('播放')}</span>
                                   </>
                                 )}
                               </button>
@@ -1780,7 +1726,7 @@ export function SearchWorkspace({
                                   e.stopPropagation();
                                   playNextTrack(topMatchTrack);
                                 }}
-                                title="下一首播放"
+                                title={tr('下一首播放')}
                                 className="h-8 w-8 rounded-full m3-hark-action-btn flex items-center justify-center cursor-pointer"
                               >
                                 <ListEnd size={13} />
@@ -1794,8 +1740,8 @@ export function SearchWorkspace({
                                 }}
                                 title={
                                   savedIds.has(topMatchTrack.canonicalId)
-                                    ? '取消收藏'
-                                    : '收藏'
+                                    ? tr('取消收藏')
+                                    : tr('收藏')
                                 }
                                 className={`h-8 w-8 rounded-full m3-hark-action-btn flex items-center justify-center cursor-pointer ${
                                   savedIds.has(topMatchTrack.canonicalId)
@@ -1935,7 +1881,7 @@ export function SearchWorkspace({
                                       </div>
                                       {variant.versionTag && (
                                         <span className="shrink-0 px-1.5 py-[1px] rounded bg-[var(--accent)] border border-[var(--border)] text-[9.5px] font-mono text-[var(--muted-foreground)] leading-tight">
-                                          {VERSION_LABELS[variant.versionTag]}
+                                          {tr(VERSION_LABELS[variant.versionTag])}
                                         </span>
                                       )}
                                     </div>
@@ -1989,7 +1935,7 @@ export function SearchWorkspace({
                                 <Loader2 size={11} className="animate-spin" />
                               )}
                               <span>
-                                {loadingMore ? '加载中...' : '加载更多'}
+                                {loadingMore ? tr('加载中...') : tr('加载更多')}
                               </span>
                             </button>
                           </div>
@@ -2012,7 +1958,7 @@ export function SearchWorkspace({
                               className="h-7 px-2.5 rounded-full m3-hark-action-btn text-xs inline-flex items-center gap-1.5 cursor-pointer"
                             >
                               <ArrowLeft size={12} />
-                              <span>返回列表</span>
+                              <span>{tr('返回列表')}</span>
                             </button>
                           </div>
 
@@ -2039,7 +1985,7 @@ export function SearchWorkspace({
                                 {entityDetail.subtitle && (
                                   <div className="text-xs text-[var(--muted-foreground)] truncate mt-0.5">
                                     {entityDetail.subtitle} ·{' '}
-                                    {entityDetail.tracks.length} 首
+                                    {trackCount(entityDetail.tracks.length)}
                                   </div>
                                 )}
                               </div>
@@ -2064,7 +2010,7 @@ export function SearchWorkspace({
                                     fill="currentColor"
                                     className="ml-0.5"
                                   />
-                                  <span>全部播放</span>
+                                  <span>{tr('全部播放')}</span>
                                 </button>
                                 <button
                                   type="button"
@@ -2101,7 +2047,7 @@ export function SearchWorkspace({
                                     <FolderHeart size={11} />
                                   )}
                                   <span>
-                                    {entityDetailSaved ? '已存' : '存为歌单'}
+                                    {entityDetailSaved ? tr('已存') : tr('存为歌单')}
                                   </span>
                                 </button>
                               </div>
@@ -2110,7 +2056,7 @@ export function SearchWorkspace({
 
                           {entityDetail.tracks.length === 0 ? (
                             <div className="py-12 text-center text-xs text-[var(--muted-foreground)]">
-                              暂无曲目详情
+                              {tr('暂无曲目详情')}
                             </div>
                           ) : (
                             <TrackTable
@@ -2131,7 +2077,7 @@ export function SearchWorkspace({
                       ) : entityDetailLoading || entityLoading ? (
                         <div className="py-16 flex items-center justify-center gap-2 text-xs text-[var(--muted-foreground)]">
                           <Loader2 size={14} className="animate-spin" />
-                          <span>加载中...</span>
+                          <span>{tr('加载中...')}</span>
                         </div>
                       ) : entityError ? (
                         <div className="px-3 py-2 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400 text-xs">
@@ -2182,7 +2128,7 @@ export function SearchWorkspace({
                                 0 && (
                                 <div className="col-span-full py-14 text-center space-y-3">
                                   <div className="text-xs text-[var(--muted-foreground)]">
-                                    暂无相关歌手
+                                    {tr('暂无相关歌手')}
                                   </div>
                                   {activePreset !== 'all' &&
                                     (() => {
@@ -2198,7 +2144,7 @@ export function SearchWorkspace({
                                           }
                                           className="h-7 px-3 rounded-full m3-hark-action-btn text-xs cursor-pointer"
                                         >
-                                          切换全源重试
+                                          {tr('切换全源重试')}
                                         </button>
                                       ) : null;
                                     })()}
@@ -2245,7 +2191,7 @@ export function SearchWorkspace({
                                     <span className="text-[10.5px] font-mono text-[var(--muted-foreground)]">
                                       {al.releaseDate?.slice(0, 4) ||
                                         (al.trackCount
-                                          ? `${al.trackCount} 首`
+                                          ? trackCount(al.trackCount)
                                           : '')}
                                     </span>
                                   </div>
@@ -2255,7 +2201,7 @@ export function SearchWorkspace({
                                 0 && (
                                 <div className="col-span-full py-14 text-center space-y-3">
                                   <div className="text-xs text-[var(--muted-foreground)]">
-                                    暂无相关专辑
+                                    {tr('暂无相关专辑')}
                                   </div>
                                   {activePreset !== 'all' &&
                                     (() => {
@@ -2271,7 +2217,7 @@ export function SearchWorkspace({
                                           }
                                           className="h-7 px-3 rounded-full m3-hark-action-btn text-xs cursor-pointer"
                                         >
-                                          切换全源重试
+                                          {tr('切换全源重试')}
                                         </button>
                                       ) : null;
                                     })()}
@@ -2319,7 +2265,7 @@ export function SearchWorkspace({
                                       />
                                       {pl.trackCount ? (
                                         <span className="text-[10.5px] font-mono text-[var(--muted-foreground)]">
-                                          {pl.trackCount} 首
+                                          {trackCount(pl.trackCount)}
                                         </span>
                                       ) : null}
                                     </div>
@@ -2330,7 +2276,7 @@ export function SearchWorkspace({
                                 .length === 0 && (
                                 <div className="col-span-full py-14 text-center space-y-3">
                                   <div className="text-xs text-[var(--muted-foreground)]">
-                                    暂无相关歌单
+                                    {tr('暂无相关歌单')}
                                   </div>
                                   {activePreset !== 'all' &&
                                     (() => {
@@ -2346,7 +2292,7 @@ export function SearchWorkspace({
                                           }
                                           className="h-7 px-3 rounded-full m3-hark-action-btn text-xs cursor-pointer"
                                         >
-                                          切换全源重试
+                                          {tr('切换全源重试')}
                                         </button>
                                       ) : null;
                                     })()}
@@ -2377,20 +2323,12 @@ export function SearchWorkspace({
             messageCount={chatMessages.length}
           />
 
-          {/* Unified Scroll Stage: Hark Fluid Centered Column (._1rkfhlb4 clamp math) */}
           <div
             ref={chatScrollRef}
-            className="relative z-10 flex-1 overflow-y-auto m3-no-scrollbar pt-3 pb-32"
+            className="relative z-10 flex-1 overflow-y-auto m3-hark-rail-fade py-4"
           >
-            {chatMessages.length === 0 && !chatLoading ? (
-              <div className="m3-hark-stream-shell min-h-full flex flex-col justify-center py-4 space-y-4">
-                {/* Quiet Editorial Greeting */}
-                <div className="px-1">
-                  <div className="text-[22px] font-normal tracking-[-0.02em] text-[var(--foreground)]/90">
-                    {getTimeGreeting()}，想听点什么
-                  </div>
-                </div>
-
+            {showChatWelcome ? (
+              <div className={`${chatShell} ${focusCard ? 'm3-track-home' : ''} @container min-h-full flex flex-col justify-center ${compactMode ? 'gap-4 [@media(max-height:600px)]:gap-2.5' : 'gap-5 [@media(max-height:600px)]:gap-3'}`}>
                 {chatError && (
                   <div className="px-4 py-3 rounded-[22px] border border-rose-500/30 bg-rose-500/12 backdrop-blur-md flex items-center justify-between gap-3 text-rose-400 text-xs">
                     <span>{chatError}</span>
@@ -2402,208 +2340,82 @@ export function SearchWorkspace({
                         onClick={onOpenAiSettings}
                         className="h-7 px-3 rounded-full m3-hark-cta text-[11px] font-medium shrink-0 cursor-pointer"
                       >
-                        去配置
+                        {tr('去配置')}
                       </button>
                     )}
                   </div>
                 )}
 
-                {/* Panel A: Live Now Playing / Last Played Hark Widget Card */}
-                {focusTrack && (
-                  <div className="m3-hark-panel rounded-[24px] p-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3.5">
-                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                      <div
-                        onClick={() => onInspectTrack(focusTrack)}
-                        className="relative w-13 h-13 shrink-0 cursor-pointer group"
-                      >
-                        <CoverArt
-                          src={focusTrack.coverUrl}
-                          alt={focusTrack.title}
-                          className="w-13 h-13 rounded-2xl shadow-sm"
-                          iconSize={20}
-                        />
-                        {focusIsPlaying && (
-                          <div className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-full bg-black/60 backdrop-blur-xs">
-                            <span className="m3-eq" aria-hidden="true">
-                              <span />
-                              <span />
-                              <span />
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[10.5px] font-mono uppercase tracking-wider text-[var(--muted-foreground)]">
-                          {activeTrack ? 'Now Playing' : 'Last Played'}
-                        </div>
-                        <div className="text-[14.5px] font-medium text-[var(--foreground)] truncate mt-0.5">
-                          {focusTrack.title}
-                        </div>
-                        <div className="text-xs text-[var(--muted-foreground)] truncate mt-0.5">
-                          {focusTrack.artists.join(' / ')}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (activeTrack?.canonicalId === focusTrack.canonicalId) {
-                            togglePlay();
-                          } else {
-                            playTrack(focusTrack);
-                            onInspectTrack(focusTrack);
-                          }
-                        }}
-                        title={focusIsPlaying ? '暂停' : 'Play'}
-                        className="h-9 w-9 rounded-full m3-hark-cta flex items-center justify-center cursor-pointer"
-                      >
-                        {focusIsPlaying ? (
-                          <Pause size={12.5} fill="currentColor" />
-                        ) : (
-                          <Play size={12.5} fill="currentColor" className="ml-0.5" />
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSendChat(
-                            `聊聊《${focusTrack.title}》（${focusTrack.artists.join(' / ')}）的编曲质感、氛围或值得留意的小细节`,
-                          )
-                        }
-                        className="h-8.5 px-3.5 rounded-full m3-hark-action-btn text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Sparkles size={11} className="text-[var(--primary)]" />
-                        <span>聊这首</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSendChat(
-                            `根据《${focusTrack.title}》的听感，推荐 5 首风格或情绪相近的延伸曲目`,
-                          )
-                        }
-                        className="h-8.5 px-3.5 rounded-full m3-hark-action-btn text-xs cursor-pointer"
-                      >
-                        找相似
-                      </button>
-
-                      {activeTrack && onOpenNowPlaying && (
-                        <button
-                          type="button"
-                          onClick={onOpenNowPlaying}
-                          title="Now Playing (L)"
-                          className="h-8.5 w-8.5 rounded-full m3-hark-action-btn flex items-center justify-center cursor-pointer text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                        >
-                          <Maximize2 size={12} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                {focusCard && (
+                  <TrackCard
+                    {...focusCard}
+                    onFindSimilar={() => onSendChat(
+                      tr('根据《{0}》的听感，推荐 5 首风格或情绪相近的延伸曲目', focusCard.track.title),
+                    )}
+                    onOpenNowPlaying={onOpenNowPlaying}
+                  />
                 )}
 
-                {/* Panel B: Hark Signature Frosted Action Rows (inspired by hark.com action pills) */}
-                <div className="space-y-2.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSendChat('顺着现在的时段和氛围，帮我选几首适合此刻听的歌')
-                    }
-                    className="w-full m3-hark-action-row rounded-[22px] px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer m3-press"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="m3-hark-inline-pill h-8 px-3.5 rounded-full text-[12.5px] font-medium inline-flex items-center gap-1.5 shrink-0">
-                        <Sparkles size={11.5} />
-                        <span>此刻氛围</span>
-                      </span>
-                      <span className="text-[13.5px] text-[var(--foreground)]/90 truncate">
-                        顺着当下时段与心境，挑几首现在最对味的歌
-                      </span>
-                    </div>
-                    <ArrowRight size={14} className="text-[var(--muted-foreground)] shrink-0 mr-1" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSendChat('帮我组一个适合专注与独处的纯音乐/轻电子歌单')
-                    }
-                    className="w-full m3-hark-action-row rounded-[22px] px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer m3-press"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="m3-hark-inline-pill h-8 px-3.5 rounded-full text-[12.5px] font-medium inline-flex items-center gap-1.5 shrink-0">
-                        <Headphones size={11.5} />
-                        <span>深夜专注</span>
-                      </span>
-                      <span className="text-[13.5px] text-[var(--foreground)]/90 truncate">
-                        生成一份纯音乐与轻电子氛围歌单
-                      </span>
-                    </div>
-                    <ArrowRight size={14} className="text-[var(--muted-foreground)] shrink-0 mr-1" />
-                  </button>
-
-                  {recentTracks.length > 0 ? (
+                <div className="m3-chat-suggestions">
+                  {[
+                    {
+                      icon: Sparkles,
+                      title: tr('此刻氛围'),
+                      text: tr('顺着当下时段与心境，挑几首现在最对味的歌'),
+                      prompt: tr('顺着现在的时段和氛围，帮我选几首适合此刻听的歌'),
+                    },
+                    {
+                      icon: Headphones,
+                      title: tr('深夜专注'),
+                      text: tr('生成一份纯音乐与轻电子氛围歌单'),
+                      prompt: tr('帮我组一个适合专注与独处的纯音乐/轻电子歌单'),
+                    },
+                    recentTracks.length > 0
+                      ? {
+                          icon: Disc3,
+                          title: tr('延展探索'),
+                          text: tr('从最近常听出发，深挖几首小众好听的新曲'),
+                          prompt: tr('根据我最近在听的{0}，顺着这条审美线深挖几首小众但好听的新曲', tasteSeedTitles || tr('歌')),
+                          covers: recentTracks.slice(0, 3),
+                        }
+                      : {
+                          icon: Disc3,
+                          title: tr('热门趋势'),
+                          text: tr('看看近期各音乐平台值得一听的热门与口碑新歌'),
+                          prompt: tr('最近各平台有哪些值得一听的热门曲目或口碑新歌？'),
+                        },
+                  ].map(({ icon: Icon, title, text, prompt, covers }) => (
                     <button
+                      key={title}
                       type="button"
-                      onClick={() =>
-                        onSendChat(
-                          `根据我最近在听的${tasteSeedTitles || '歌'}，顺着这条审美线深挖几首小众但好听的新曲`,
-                        )
-                      }
-                      className="w-full m3-hark-action-row rounded-[22px] px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer m3-press"
+                      title={title}
+                      onClick={() => onSendChat(prompt)}
+                      className="m3-hark-action-row m3-press text-left cursor-pointer"
                     >
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <span className="m3-hark-inline-pill h-8 px-3.5 rounded-full text-[12.5px] font-medium inline-flex items-center gap-1.5 shrink-0">
-                          <Disc3 size={11.5} />
-                          <span>延展探索</span>
-                        </span>
-                        <span className="text-[13.5px] text-[var(--foreground)]/90 truncate">
-                          从最近常听出发，深挖几首小众好听的新曲
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <div className="flex -space-x-1.5">
-                          {recentTracks.slice(0, 3).map((t) => (
+                      {(!covers || compactMode) && (
+                        <Icon size={compactMode ? 18 : 24} strokeWidth={1.65} aria-hidden="true" />
+                      )}
+                      <span className="m3-suggestion-text">{text}</span>
+                      {covers && (
+                        <span aria-hidden="true" className="m3-suggestion-covers flex -space-x-1.5 @min-[560px]:-space-x-2">
+                          {covers.map((track) => (
                             <CoverArt
-                              key={t.canonicalId}
-                              src={t.coverUrl}
-                              alt={t.title}
-                              className="w-6 h-6 rounded-full ring-1 ring-white/30"
-                              iconSize={10}
+                              key={track.canonicalId}
+                              src={track.coverUrl}
+                              alt=""
+                              className="size-6 @min-[560px]:size-7 rounded-full ring-1 ring-white/40"
+                              iconSize={compactMode ? 10 : 12}
                             />
                           ))}
-                        </div>
-                        <ArrowRight size={14} className="text-[var(--muted-foreground)] mr-1" />
-                      </div>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSendChat('最近各平台有哪些值得一听的热门曲目或口碑新歌？')
-                      }
-                      className="w-full m3-hark-action-row rounded-[22px] px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer m3-press"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="m3-hark-inline-pill h-8 px-3.5 rounded-full text-[12.5px] font-medium inline-flex items-center gap-1.5 shrink-0">
-                          <Disc3 size={11.5} />
-                          <span>热门趋势</span>
                         </span>
-                        <span className="text-[13.5px] text-[var(--foreground)]/90 truncate">
-                          看看近期各音乐平台值得一听的热门与口碑新歌
-                        </span>
-                      </div>
-                      <ArrowRight size={14} className="text-[var(--muted-foreground)] shrink-0 mr-1" />
+                      )}
+                      <ArrowRight size={compactMode ? 14 : 17} aria-hidden="true" className="text-[var(--muted-foreground)]" />
                     </button>
-                  )}
+                  ))}
                 </div>
               </div>
             ) : (
-              <div className="m3-hark-stream-shell space-y-3 pt-2 pb-4">
+              <div className={`${chatShell} space-y-3 pt-2 pb-4`}>
                 {chatMessages.map((msg, idx) => {
                   const prevMsg = idx > 0 ? chatMessages[idx - 1] : null;
                   const showDateDivider =
@@ -2642,12 +2454,11 @@ export function SearchWorkspace({
                         </div>
                       )}
 
-                      <div className="m3-hark-bubble-max min-h-[48px] m3-hark-bubble-agent m3-hark-msg-enter px-4 py-[14px] text-[15px] leading-[1.48]">
+                      <div className="m3-hark-msg-enter pt-2 wrap-anywhere">
                         <ChatMarkdown text={msg.text} />
                       </div>
 
-                      {/* Subtle Hark Hover Actions beneath bubble */}
-                      <div className="flex items-center gap-1.5 pl-2 opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100 transition-opacity duration-150">
+                      <div className="flex items-center gap-1.5 -ml-2.5 opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100 transition-opacity duration-150">
                         <button
                           type="button"
                           onClick={() => {
@@ -2663,7 +2474,7 @@ export function SearchWorkspace({
                               1800,
                             );
                           }}
-                          title="复制"
+                          title={tr('复制')}
                           className="h-6 px-2.5 rounded-full text-[11.5px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] inline-flex items-center gap-1 cursor-pointer transition-colors"
                         >
                           {copiedMsgId === msg.id ? (
@@ -2671,18 +2482,18 @@ export function SearchWorkspace({
                           ) : (
                             <Copy size={11} />
                           )}
-                          <span>{copiedMsgId === msg.id ? '已复制' : '复制'}</span>
+                          <span>{copiedMsgId === msg.id ? tr('已复制') : tr('复制')}</span>
                         </button>
 
                         {isLast && !chatLoading && onRetryLastChat && (
                           <button
                             type="button"
                             onClick={onRetryLastChat}
-                            title="重试"
+                            title={tr('重试')}
                             className="h-6 px-2.5 rounded-full text-[11.5px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] inline-flex items-center gap-1 cursor-pointer transition-colors"
                           >
                             <RotateCcw size={11} />
-                            <span>重试</span>
+                            <span>{tr('重试')}</span>
                           </button>
                         )}
                       </div>
@@ -2752,7 +2563,7 @@ export function SearchWorkspace({
                     </div>
 
                     <div className="text-xs text-[var(--foreground)]/85">
-                      {HANDOFF_STEPS[handoffStepIdx]}
+                      {tr(HANDOFF_STEPS[handoffStepIdx])}
                     </div>
                   </div>
                 )}
@@ -2768,7 +2579,7 @@ export function SearchWorkspace({
                         onClick={onOpenAiSettings}
                         className="h-7 px-3 rounded-full m3-hark-cta text-[11px] font-medium shrink-0 cursor-pointer"
                       >
-                        去配置
+                        {tr('去配置')}
                       </button>
                     )}
                   </div>
@@ -2777,28 +2588,23 @@ export function SearchWorkspace({
             )}
           </div>
 
-          {/* Persistent Bottom-Docked Hark 48px Floating Pill Composer (Verbatim ._1rkfhlb4 fluid clamp) */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 pb-3 pt-2">
-            <div className="pointer-events-auto m3-hark-stream-shell">
-              <ChatComposerCard
-                input={chatInput}
-                onInputChange={setChatInput}
-                onSend={(text) => {
-                  setChatInput('');
-                  onSendChat(text);
-                }}
-                onAbort={onAbortChat}
-                loading={chatLoading}
-                includeNowPlaying={includeNowPlayingContext}
-                onToggleIncludeNowPlaying={onToggleIncludeNowPlayingContext}
-                activeTrack={activeTrack}
-                placeholder={
-                  chatMessages.length === 0
-                    ? '给 M3 发消息，或直接点歌...'
-                    : '给 M3 发消息'
-                }
-              />
-            </div>
+          <div className={`@container relative z-20 shrink-0 pt-2 pb-3 ${chatShell}`}>
+            <ChatComposerCard
+              input={chatInput}
+              placeholder={showChatWelcome
+                ? tr('给 Aoko 发消息，或直接点歌...')
+                : tr('给 Aoko 发消息')}
+              onInputChange={onChatInputChange}
+              onSend={(text) => {
+                onChatInputChange('');
+                onSendChat(text);
+              }}
+              onAbort={onAbortChat}
+              loading={chatLoading}
+              includeNowPlaying={includeNowPlayingContext}
+              onToggleIncludeNowPlaying={onToggleIncludeNowPlayingContext}
+              activeTrack={activeTrack}
+            />
           </div>
         </div>
       )}
