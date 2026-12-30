@@ -3,6 +3,7 @@ import type {
   CloudPlaylistSummary,
   LyricBundle,
   ProviderManifest,
+  ProviderPublicState,
   RadioSeed,
   SourceVariant,
   TrackComment,
@@ -127,7 +128,7 @@ export interface MusicProvider {
   ): Promise<ProviderMetadataResult | null>;
   getAccountSummary?(
     config: Record<string, unknown>,
-  ): { loggedIn: boolean; displayName?: string; detail?: string } | undefined;
+  ): ProviderPublicState['account'];
   verifyAccount?(
     ctx: ProviderRuntimeContext,
   ): Promise<{ loggedIn: boolean; displayName?: string; detail?: string }>;

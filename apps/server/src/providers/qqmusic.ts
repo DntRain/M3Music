@@ -1,8 +1,10 @@
+import { z } from 'zod';
 import {
   mergeLyricLayers,
   type CanonicalTrack,
   type CloudPlaylistSummary,
   type LyricBundle,
+  type QQPersonalFeed,
   type SourceVariant,
 } from '@m3/shared';
 import {
@@ -97,6 +99,11 @@ export function extractQQUin(cookie: string, configuredUin?: unknown): string {
     '';
   const cleaned = raw.trim().replace(/^o0*(?=\d)/i, '');
   return cleaned;
+}
+
+export function qqPersonalKey(config: Record<string, unknown>): string {
+  const saved = typeof config.apiKey === 'string' ? config.apiKey.trim() : '';
+  return saved || process.env.QQMUSIC_API_KEY?.trim() || '';
 }
 
 export function hasQQAuth(config: Record<string, unknown>): boolean {
@@ -303,8 +310,9 @@ async function postQQMusicu(
   payload: unknown,
   cookie?: string,
   signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
-  return fetch('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+  return fetchImpl('https://u.y.qq.com/cgi-bin/musicu.fcg', {
     method: 'POST',
     headers: {
       ...QQ_HEADERS,
@@ -314,6 +322,123 @@ async function postQQMusicu(
     body: JSON.stringify(payload),
     signal,
   });
+}
+
+const songSchema = z.object({
+  songMid: z.string().trim().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+  songName: z.string().trim().min(1),
+  singerName: z.string().nullish(),
+  albumName: z.string().nullish(),
+  albumImageUrl: z.string().nullish(),
+});
+
+const endpoints = { daily: '/discover/daily-mix', radio: '/discover/radio' } as const;
+
+export async function requestQQSkill(
+  path: typeof endpoints[QQPersonalFeed] | '/discover/search' | '/discover/ai-playlists' |
+    '/playlists/detail' | '/assistant/ai_interpretation' | '/me/report',
+  params: Record<string, unknown>,
+  key: string,
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const timeout = AbortSignal.timeout(path === '/assistant/ai_interpretation' ? 35_000 : 6500);
+  const res = await fetchImpl('https://a.y.qq.com' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ params, comm: { skill_version: '0.0.5' } }),
+    redirect: 'error',
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  }).catch(() => null);
+  if (res?.status === 401 || res?.status === 403) {
+    throw new Error('QQ音乐授权失败，请在音源设置中检查个性化推荐密钥。');
+  }
+  signal?.throwIfAborted();
+  if (!res?.ok) throw new Error('暂时无法连接 QQ音乐，请稍后重试。');
+  return res;
+}
+
+export async function fetchQQDiscovery(
+  request: QQPersonalFeed | { keyword: string; page: number },
+  key: string,
+  loggedIn: boolean,
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<{ items: SourceVariant[]; hasMore: boolean }> {
+  const search = typeof request === 'object';
+  const path = search ? '/discover/search' : endpoints[request];
+  const params = search ? { ...request, type: '0' } : {};
+  const res = await requestQQSkill(path, params, key, fetchImpl, signal);
+  const data = await res.json().catch(() => null);
+  const list = search ? data?.songs : data?.songlist;
+  if (!Array.isArray(list) || Number(data.ret ?? 0) || Number(data.sub_ret ?? 0)) {
+    throw new Error('暂时无法获取 QQ音乐个性化推荐，请稍后重试。');
+  }
+
+  const items = await qqSkillSongs(list, loggedIn, fetchImpl, signal);
+  return { items, hasMore: Boolean(data.hasMore) };
+}
+
+export async function qqSkillSongs(
+  list: unknown[], loggedIn: boolean, fetchImpl: typeof fetch, signal?: AbortSignal,
+): Promise<SourceVariant[]> {
+  // Only copy metadata. Never forward deep links, playback URLs or raw errors.
+  const songs = new Map<string, z.infer<typeof songSchema>>();
+  for (const entry of list.slice(0, 30)) {
+    const parsed = songSchema.safeParse(entry);
+    if (parsed.success) songs.set(parsed.data.songMid, parsed.data);
+  }
+  if (!songs.size) throw new Error('QQ音乐暂时没有返回推荐歌曲。');
+  const variants = await enrichQQFeed([...songs.values()].map((song) => ({
+    mid: song.songMid,
+    name: song.songName,
+    singer: song.singerName?.split(/[/、,]/).map((name) => ({ name })),
+    album: { name: song.albumName ?? undefined },
+  })), loggedIn, fetchImpl, signal);
+
+  for (const variant of variants) {
+    const cover = songs.get(variant.providerTrackId)?.albumImageUrl;
+    if (!variant.coverUrl && cover && /^https:\/\/y\.gtimg\.cn\//i.test(cover)) {
+      variant.coverUrl = cover;
+    }
+  }
+  return variants;
+}
+
+// The personal feeds omit durations. Batch public metadata lookups without sending
+// the Skills token or the user's playback cookie to the metadata endpoint.
+async function enrichQQFeed(
+  songs: QQMusicuSong[],
+  loggedIn: boolean,
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<SourceVariant[]> {
+  const batches = [];
+  for (let i = 0; i < songs.length; i += 10) batches.push(songs.slice(i, i + 10));
+  const results = await Promise.all(batches.map(async (batch) => {
+    const payload = Object.fromEntries(batch.map(({ mid }, i) => [`s${i}`, {
+      method: 'get_song_detail_yqq',
+      module: 'music.pf_song_detail_svr',
+      param: { song_mid: mid },
+    }]));
+    let details: Record<string, { data?: QQSongDetailData }> = {};
+    try {
+      const timeout = AbortSignal.timeout(3000);
+      const res = await postQQMusicu(payload, undefined,
+        signal ? AbortSignal.any([signal, timeout]) : timeout, fetchImpl);
+      if (res.ok) details = await res.json();
+    } catch {
+      // The original entries remain usable if the metadata service is slow.
+    }
+    return batch.map((song, i) => {
+      const info = details?.[`s${i}`]?.data?.track_info;
+      if (info?.mid === song.mid && info?.name) {
+        return mapQQSongInfoToVariant(info, loggedIn);
+      }
+      return mapQQSongInfoToVariant(song, loggedIn);
+    });
+  }));
+  return results.flat().filter((s): s is SourceVariant => s !== null);
 }
 
 async function searchQQSmartboxFallback(
@@ -406,6 +531,12 @@ export const qqMusicProvider: MusicProvider = {
       '聚合 QQ音乐曲库搜索、逐行/翻译歌词、唱片公司信息与登录态直出播放。',
     configSchema: [
       {
+        key: 'apiKey',
+        label: 'QQ音乐个性化推荐 API Key',
+        type: 'password',
+        placeholder: 'qmk-…',
+      },
+      {
         key: 'cookie',
         label: 'QQ音乐 Cookie',
         type: 'password',
@@ -425,7 +556,8 @@ export const qqMusicProvider: MusicProvider = {
   },
 
   getAccountSummary(config) {
-    if (!hasQQAuth(config)) return { loggedIn: false };
+    const hasPersonalRecommendations = Boolean(qqPersonalKey(config));
+    if (!hasQQAuth(config)) return { loggedIn: false, hasPersonalRecommendations };
     const uin = extractQQUin(getQQCookie(config), config.uin);
     const displayName =
       typeof config.accountName === 'string' && config.accountName.trim()
@@ -437,7 +569,7 @@ export const qqMusicProvider: MusicProvider = {
       typeof config.accountDetail === 'string' && config.accountDetail.trim()
         ? config.accountDetail.trim()
         : undefined;
-    return { loggedIn: true, displayName, detail };
+    return { loggedIn: true, displayName, detail, hasPersonalRecommendations };
   },
 
   async verifyAccount(ctx: ProviderRuntimeContext) {
@@ -604,130 +736,25 @@ export const qqMusicProvider: MusicProvider = {
     ctx: ProviderRuntimeContext,
     opts: ProviderRadioOptions,
   ): Promise<ProviderRadioFeedResult> {
-    const cookie = getQQCookie(ctx.config);
-    const loggedIn = hasQQAuth(ctx.config);
-    const limit = Math.min(Math.max(opts.limit, 1), 30);
-    const parsedSeq = opts.cursor?.startsWith('qq_radio:')
-      ? Number(opts.cursor.split(':')[2] ?? 0)
-      : 0;
-    const page = 1 + (parsedSeq % 5);
+    const key = qqPersonalKey(ctx.config);
+    if (!key) throw new Error('尚未配置 QQ音乐个性化推荐密钥，请前往音源设置。');
 
-    // 1) Style-based roaming on QQ Music
-    if (opts.style && qqMusicProvider.search) {
-      const styleQuery = opts.style.trim();
-      if (styleQuery) {
-        try {
-          const sr = await qqMusicProvider.search(
-            styleQuery,
-            Math.max(limit, 20),
-            ctx,
-            { page },
-          );
-          const list = (Array.isArray(sr) ? sr : sr.items)
-            .filter((item) => !opts.excludeProviderIds?.has(item.providerTrackId))
-            .sort(() => Math.random() - 0.5);
-          if (list.length > 0) {
-            return {
-              items: list.slice(0, limit),
-              nextCursor: `qq_radio:style:${parsedSeq + 1}`,
-              reason: `风格 · ${styleQuery}`,
-            };
-          }
-        } catch (err) {
-          if (ctx.signal?.aborted) throw err;
-        }
-      }
-    }
-
-    // 2) Seed-based roaming (search seed artist & related catalog across rotating pages)
-    let seedItems: SourceVariant[] = [];
-    if (opts.seedTrack && qqMusicProvider.search) {
-      const artistQuery =
-        opts.seedTrack.artists[0]?.trim() || opts.seedTrack.title;
-      if (artistQuery) {
-        try {
-          const sr = await qqMusicProvider.search(
-            artistQuery,
-            Math.max(limit, 20),
-            ctx,
-            { page },
-          );
-          const list = Array.isArray(sr) ? sr : sr.items;
-          seedItems = list
-            .filter(
-              (item) =>
-                item.providerTrackId !== opts.seedTrack?.providerTrackId &&
-                item.title.toLowerCase() !==
-                  opts.seedTrack?.title.toLowerCase() &&
-                !opts.excludeProviderIds?.has(item.providerTrackId),
-            )
-            .sort(() => Math.random() - 0.5);
-        } catch (err) {
-          if (ctx.signal?.aborted) throw err;
-        }
-      }
-    }
-
-    if (seedItems.length >= Math.min(limit, 6)) {
-      return {
-        items: seedItems.slice(0, limit),
-        nextCursor: `qq_radio:seed:${parsedSeq + 1}`,
-        reason: '相似漫游',
-      };
-    }
-
-    // 3) Native QQ Music personal radio (pf.radiosvr id=99 猜你喜欢) as supplemental blend when logged in or when seed pool is small
-    const radioId = Number(opts.channel) || 99;
-    let radioItems: SourceVariant[] = [];
-    try {
-      const res = await postQQMusicu(
-        {
-          req: {
-            module: 'pf.radiosvr',
-            method: 'GetRadiosonglist',
-            param: {
-              id: radioId,
-              firstplay: parsedSeq === 0 ? 1 : 0,
-              num: Math.max(limit, 15),
-            },
-          },
-        },
-        cookie,
-        ctx.signal,
-      );
-      if (res.ok) {
-        const json = (await res.json()) as {
-          req?: {
-            code?: number;
-            data?: { track_list?: QQMusicuSong[] };
-          };
-        };
-        const tracks = json?.req?.data?.track_list ?? [];
-        radioItems = tracks
-          .map((song) => mapQQSongInfoToVariant(song, loggedIn))
-          .filter((x): x is SourceVariant => x !== null);
-      }
-    } catch (err) {
-      if (ctx.signal?.aborted) throw err;
-    }
-
-    const seen = new Set<string>();
-    const combined: SourceVariant[] = [];
-    for (const item of [...seedItems, ...radioItems]) {
-      if (seen.has(item.providerTrackId)) continue;
-      seen.add(item.providerTrackId);
-      combined.push(item);
-    }
-
+    // The personalized station takes no parameters. Explicit artist/style requests
+    // use the Skills search endpoint so the user's selection still matters.
+    const keyword = opts.style?.trim() || opts.seedTrack?.artists[0]?.trim() ||
+      opts.seedTrack?.title.trim();
+    const page = Number(opts.cursor?.match(/^qq_search:(\d{1,5})$/)?.[1] ?? 0);
+    const { items, hasMore } = await fetchQQDiscovery(
+      keyword ? { keyword, page } : 'radio',
+      key, hasQQAuth(ctx.config), fetch, ctx.signal,
+    );
     return {
-      items: combined.slice(0, limit),
-      nextCursor: `qq_radio:${radioId}:${parsedSeq + 1}`,
-      reason:
-        seedItems.length > 0
-          ? '相似漫游'
-          : loggedIn
-            ? '猜你喜欢'
-            : '个性电台',
+      items: items.filter((item) =>
+        !opts.excludeProviderIds?.has(item.providerTrackId) &&
+        !(opts.seedTrack?.provider === 'qqmusic' && opts.seedTrack.providerTrackId === item.providerTrackId)
+      ).slice(0, opts.limit),
+      nextCursor: keyword && hasMore ? `qq_search:${page + 1}` : undefined,
+      reason: opts.style ? `风格 · ${keyword}` : keyword ? `循迹 · ${keyword}` : 'QQ音乐 · 猜你喜欢',
     };
   },
 

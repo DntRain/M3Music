@@ -123,7 +123,7 @@ export function SidebarHubView({
 
       {/* Scrollable Centered Hark Hub Canvas */}
       <div className="flex-1 overflow-y-auto m3-no-scrollbar pt-3 pb-10">
-        <div className="m3-hark-stream-shell space-y-4 m3-stage-enter">
+        <div className="m3-hark-stream-shell space-y-4">
           {/* Primary Navigation Grid (Hark 24px frosted widget tiles) */}
           <div className="grid grid-cols-2 gap-2.5">
             <button

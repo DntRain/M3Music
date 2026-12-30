@@ -257,6 +257,8 @@ export type SearchStreamEvent =
   | { type: 'done'; response: UnifiedSearchResponse }
   | { type: 'error'; message: string };
 
+export type QQPersonalFeed = 'daily' | 'radio';
+
 export interface RecommendationShelf {
   id: string;
   title: string;
@@ -395,6 +397,7 @@ export interface ProviderPublicState {
   config: Record<string, unknown>;
   account?: {
     loggedIn: boolean;
+    hasPersonalRecommendations?: boolean;
     displayName?: string;
     detail?: string;
   };
@@ -533,7 +536,14 @@ export interface AiChatActionDirective {
   playlistName?: string;
 }
 
+export interface MusicSkill {
+  name: string;
+  description: string;
+  instructions: string;
+}
+
 export interface AiChatResponse {
+  skillsUsed?: string[];
   reply: string;
   intent: AiChatIntent;
   tracks: CanonicalTrack[];

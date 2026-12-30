@@ -255,6 +255,7 @@ test('Radio API routes handle sources, local radio feed, and dislikes', async ()
     const registry = new ProviderRegistry(db);
     const api = createApiRouter(db, registry);
 
+    registry.updateConfig('qqmusic', true, { apiKey: 'test-key' });
     const sourcesRes = await api.request('/radio/sources');
     assert.equal(sourcesRes.status, 200);
     const sourcesJson = (await sourcesRes.json()) as {

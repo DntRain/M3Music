@@ -1,5 +1,4 @@
-import { tr, trackCount } from '../lib/i18n';
-import { useMemo, useRef, useState } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -12,557 +11,421 @@ import {
   Play,
   RefreshCw,
   Search,
-  Trophy,
+  Sparkle,
 } from 'lucide-react';
 import type {
   CanonicalTrack,
   Playlist,
   ProviderId,
+  ProviderPublicState,
+  QQPersonalFeed,
   RecommendationShelf,
   RecommendationsResponse,
 } from '@m3/shared';
 import { usePlayer } from '../contexts/PlayerContext';
-import { PROVIDER_UI_META, proxyImageUrl } from '../lib/api';
+import { api, formatDuration, PROVIDER_UI_META } from '../lib/api';
+import { tr, trackCount } from '../lib/i18n';
+import { dailySpotlight, localDay, PREVIEW_SIZE, recommendationFeed } from '../lib/recommendations';
 import { CoverArt } from './CoverArt';
-import { ProviderIcon } from './ProviderIcon';
 import { HarkTopModeSwitcher, type TopCapsuleMode } from './SidebarHubView';
-import { TrackTable, type TrackTableRow } from './TrackTable';
+import { ProviderIcon } from './ProviderIcon';
+import { TrackTable } from './TrackTable';
 
-const CHART_SHELF_IDS = new Set([
-  'authority_billboard',
-  'authority_uk',
-  'authority_oricon',
-  'authority_beatport',
-  'authority_apple_us',
-  'qq_hot',
-  'qq_new',
-  'deezer_chart',
-]);
+type Section = 'featured' | 'charts' | 'new';
+type TrackActions = Pick<
+  ComponentProps<typeof TrackTable>,
+  'selectedTrackId' | 'savedIds' | 'playlists' | 'onToggleSave' | 'onAddToPlaylist' | 'onInspectTrack'
+>;
 
-function FeaturedHeroCard({
-  shelf,
-  kickerPrefix,
-  onSelectPlatform,
-  onPlayShelf,
-  onInspectTrack,
-  activeTrackId,
-  isPlaying,
-  onTogglePlay,
+const circleButton = 'm3-hark-action-btn rounded-full grid place-items-center shrink-0 cursor-pointer';
+const heading = 'text-[17px] font-semibold tracking-tight';
+
+function Spotlight({
+  track,
+  choices,
+  playing,
+  saved,
+  onChoose,
+  onPlay,
+  onSave,
 }: {
-  shelf: RecommendationShelf;
-  kickerPrefix: string;
-  onSelectPlatform: (provider: ProviderId) => void;
-  onPlayShelf: (shelf: RecommendationShelf) => void;
-  onInspectTrack: (track: CanonicalTrack) => void;
-  activeTrackId?: string;
-  isPlaying: boolean;
-  onTogglePlay: () => void;
+  track: CanonicalTrack;
+  choices: CanonicalTrack[];
+  playing: boolean;
+  saved: boolean;
+  onChoose: (track: CanonicalTrack) => void;
+  onPlay: () => void;
+  onSave: () => void;
 }) {
-  const meta =
-    shelf.provider !== 'mixed' ? PROVIDER_UI_META[shelf.provider] : null;
-  const leadTrack = shelf.tracks[0];
-  const backdropUrl = proxyImageUrl(leadTrack?.coverUrl);
-  const topArtists = Array.from(
-    new Set(
-      shelf.tracks
-        .slice(0, 6)
-        .map((t) => t.artists[0])
-        .filter(Boolean),
-    ),
-  )
-    .slice(0, 3)
-    .join('、');
-
-  const isShelfPlaying =
-    isPlaying &&
-    Boolean(activeTrackId) &&
-    shelf.tracks.some((t) => t.canonicalId === activeTrackId);
-
+  const index = choices.indexOf(track);
+  const next = choices[(index + 1) % choices.length];
   return (
-    <div className="min-w-0">
-      <div className="text-[11px] font-medium text-[var(--muted-foreground)] mb-2 flex items-center gap-1.5 truncate px-0.5">
-        <span
-          className="w-1.5 h-1.5 rounded-full shrink-0"
-          style={{ backgroundColor: meta?.color ?? '#a3a3a3' }}
-        />
-        <span className="truncate">
-          {kickerPrefix}
-          {meta ? ` · ${meta.name}` : ''}
-        </span>
-      </div>
-
-      <div
-        onClick={() => {
-          if (shelf.provider !== 'mixed') {
-            onSelectPlatform(shelf.provider);
-          } else if (leadTrack) {
-            onInspectTrack(leadTrack);
-          }
-        }}
-        className="relative h-[204px] rounded-[24px] overflow-hidden m3-hero-card cursor-pointer group flex flex-col justify-between bg-[#141d32]"
-      >
-        {backdropUrl && (
-          <img
-            src={backdropUrl}
-            alt=""
-            aria-hidden="true"
-            className="absolute inset-0 w-full h-full object-cover scale-115 blur-2xl opacity-55 saturate-150 pointer-events-none transition-transform duration-500 group-hover:scale-125"
-          />
-        )}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-b from-black/20 via-black/35 to-black/80"
-        />
-
-        {/* Upper Visual: Lead Artwork + Preview Lineup */}
-        <div className="relative z-10 flex-1 px-4 pt-4 pb-2 flex items-center gap-3.5 min-h-0">
-          {leadTrack && (
-            <CoverArt
-              src={leadTrack.coverUrl}
-              alt={leadTrack.title}
-              className="w-24 h-24 rounded-xl shrink-0 shadow-xl border border-white/15 transition-transform duration-300 group-hover:scale-[1.03]"
-              iconSize={26}
-            />
-          )}
-
-          <div className="min-w-0 flex-1 space-y-1.5">
-            {shelf.tracks.slice(0, 3).map((t, i) => (
-              <div key={t.canonicalId} className="min-w-0">
-                <div className="text-[12px] font-medium text-white/95 truncate leading-tight">
-                  <span className="font-mono text-[10px] text-white/50 mr-1.5">
-                    0{i + 1}
-                  </span>
-                  {t.title}
-                </div>
-                <div className="text-[10.5px] text-white/65 truncate pl-5">
-                  {t.artists.join(' / ')}
-                </div>
-              </div>
-            ))}
+    <section className="m3-spotlight">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.14em] opacity-80">
+          <Sparkle size={14} fill="currentColor" />
+          {tr('今日主打')}
+        </div>
+        <div aria-live="polite" aria-atomic="true">
+          <h2 className="m3-spotlight-title" title={track.title}>{track.title}</h2>
+          <div className="mt-2 flex items-center gap-2 text-[13px] opacity-70">
+            <span className="truncate" title={track.artists.join(' / ')}>
+              {track.artists.join(' / ')}
+            </span>
+            {!!track.durationMs && (
+              <span className="shrink-0 tabular-nums">·　{formatDuration(track.durationMs)}</span>
+            )}
           </div>
         </div>
-
-        {/* Bottom Frosted Caption Strip */}
-        <div className="relative z-10 px-4 py-3 bg-black/50 border-t border-white/10 flex items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="text-[14px] font-semibold text-white truncate leading-snug">
-              {tr(shelf.title)}
-            </div>
-            <div className="text-[11.5px] text-white/75 truncate mt-0.5">
-              {topArtists ? `${topArtists} · ` : ''}
-              {trackCount(shelf.tracks.length)}
-            </div>
-          </div>
-
+        <div className="mt-4 @min-[540px]:mt-5 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (isShelfPlaying) {
-                onTogglePlay();
-              } else {
-                onPlayShelf(shelf);
-              }
-            }}
-            title={isShelfPlaying ? tr('暂停') : tr('播放')}
-            className="w-9 h-9 rounded-full bg-white/92 text-zinc-900 hover:bg-white hover:scale-105 shadow-md flex items-center justify-center shrink-0 cursor-pointer transition-all"
+            onClick={onPlay}
+            className="m3-hark-cta h-9 px-4 rounded-full inline-flex items-center justify-center gap-1.5 font-medium text-[13px] cursor-pointer"
           >
-            {isShelfPlaying ? (
-              <Pause size={15} fill="currentColor" />
-            ) : (
-              <Play size={15} fill="currentColor" className="ml-0.5" />
-            )}
+            {playing ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
+            {playing ? tr('暂停') : tr('播放')}
           </button>
+          <button
+            type="button"
+            onClick={onSave}
+            title={saved ? tr('取消收藏') : tr('收藏')}
+            aria-pressed={saved}
+            className={`${circleButton} size-9`}
+          >
+            <Heart size={16} fill={saved ? 'currentColor' : 'none'} />
+          </button>
+          {choices.length > 1 && (
+            <div className="flex items-center @min-[480px]:ml-1.5 @max-[480px]:basis-full">
+              {choices.map((choice) => (
+                <button
+                  key={choice.canonicalId}
+                  type="button"
+                  title={choice.title}
+                  aria-label={tr('切换主打至《{0}》', choice.title)}
+                  aria-pressed={choice === track}
+                  onClick={() => onChoose(choice)}
+                  className="py-2 px-1 cursor-pointer rounded-full"
+                >
+                  <span className={`block h-1.5 rounded-full bg-current motion-safe:transition-[width,opacity] ${choice === track ? 'w-4' : 'w-1.5 opacity-35'}`} />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
-    </div>
-  );
-}
-
-function ShelfHeader({
-  shelf,
-  onPlayAll,
-  rightControls,
-}: {
-  shelf: RecommendationShelf;
-  onPlayAll: () => void;
-  rightControls?: React.ReactNode;
-}) {
-  const meta =
-    shelf.provider !== 'mixed' ? PROVIDER_UI_META[shelf.provider] : null;
-
-  return (
-    <div className="flex items-center justify-between gap-3 pb-3">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <span
-          className="w-2 h-2 rounded-full shrink-0"
-          style={{ backgroundColor: meta?.color ?? '#a3a3a3' }}
-        />
-        <h2 className="text-[17px] font-semibold tracking-tight text-[var(--foreground)] truncate">
-          {tr(shelf.title)}
-        </h2>
-        <span className="text-[11px] font-mono text-[var(--muted-foreground)] shrink-0">
-          {shelf.tracks.length}
+      <button
+        type="button"
+        className="m3-record"
+        title={choices.length > 1 ? tr('切换主打至《{0}》', next.title) : undefined}
+        aria-label={choices.length > 1 ? tr('切换主打至《{0}》', next.title) : track.title}
+        disabled={choices.length === 1}
+        onClick={() => onChoose(next)}
+      >
+        <span className="m3-record-disc" aria-hidden="true">
+          <CoverArt src={track.coverUrl} alt="" className="size-[35%] rounded-full" borderless />
         </span>
-      </div>
-
-      <div className="flex items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          onClick={onPlayAll}
-          className="h-7 px-2.5 rounded-full border border-[var(--border)] bg-[var(--card)]/80 hover:bg-[var(--accent)] shadow-xs text-[11.5px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center gap-1 cursor-pointer transition-colors"
-        >
-          <Play size={10} fill="currentColor" />
-          <span>{tr('播放')}</span>
-        </button>
-        {rightControls}
-      </div>
-    </div>
+        <CoverArt
+          key={track.canonicalId}
+          src={track.coverUrl}
+          alt=""
+          className="m3-record-sleeve size-full rounded-[5%]"
+          iconSize={42}
+        />
+      </button>
+    </section>
   );
 }
 
-function ArtworkCarouselShelf({
-  shelf,
-  savedIds,
-  onInspectTrack,
-  onToggleSave,
-  onPlayShelfTrack,
+function CoverStrip({
+  tracks,
+  onChoose,
+  playOnClick,
 }: {
-  shelf: RecommendationShelf;
-  savedIds: Set<string>;
-  onInspectTrack: (track: CanonicalTrack) => void;
-  onToggleSave: (track: CanonicalTrack) => void;
-  onPlayShelfTrack: (track: CanonicalTrack, shelf: RecommendationShelf) => void;
+  tracks: CanonicalTrack[];
+  playOnClick: boolean;
+  onChoose: (track: CanonicalTrack) => void;
 }) {
-  const { activeTrack, isPlaying, togglePlay } = usePlayer();
-  const trackRef = useRef<HTMLDivElement | null>(null);
-
-  const scrollCarousel = (dir: -1 | 1) => {
-    const el = trackRef.current;
+  const strip = useRef<HTMLDivElement>(null);
+  const scroll = (direction: number) => {
+    const el = strip.current;
     if (!el) return;
-    el.scrollBy({ left: dir * 520, behavior: 'smooth' });
+    const end = el.scrollWidth - el.clientWidth;
+    const left = direction > 0 && el.scrollLeft >= end - 1
+      ? 0
+      : direction < 0 && el.scrollLeft <= 1
+        ? end
+        : el.scrollLeft + direction * el.clientWidth;
+    el.scrollTo({ left, behavior: 'auto' });
   };
 
   return (
-    <section>
-      <ShelfHeader
-        shelf={shelf}
-        onPlayAll={() => {
-          if (shelf.tracks[0]) {
-            onPlayShelfTrack(shelf.tracks[0], shelf);
-          }
-        }}
-        rightControls={
-          <div className="hidden sm:flex items-center gap-1">
+    <section className="m3-recommend-covers">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className={heading}>{tr('值得一听')}</h2>
+        <div className="m3-strip-arrows flex gap-1.5">
+          {([-1, 1] as const).map((direction) => (
             <button
+              key={direction}
               type="button"
-              onClick={() => scrollCarousel(-1)}
-              title={tr('向左')}
-              className="h-7 w-7 rounded-full border border-[var(--border)] bg-[var(--card)]/70 hover:bg-[var(--accent)] flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer transition-colors"
+              title={direction < 0 ? tr('向左') : tr('向右')}
+              onClick={() => scroll(direction)}
+              className={`${circleButton} size-7`}
             >
-              <ChevronLeft size={14} />
+              {direction < 0 ? <ChevronLeft size={15} /> : <ChevronRight size={15} />}
             </button>
-            <button
-              type="button"
-              onClick={() => scrollCarousel(1)}
-              title={tr('向右')}
-              className="h-7 w-7 rounded-full border border-[var(--border)] bg-[var(--card)]/70 hover:bg-[var(--accent)] flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer transition-colors"
-            >
-              <ChevronRight size={14} />
-            </button>
-          </div>
-        }
-      />
-
-      <div
-        ref={trackRef}
-        className="flex gap-4 overflow-x-auto m3-carousel-track pb-1 snap-x"
-      >
-        {shelf.tracks.map((track) => {
-          const isCurrent = activeTrack?.canonicalId === track.canonicalId;
-          const isSaved = savedIds.has(track.canonicalId);
-
-          return (
-            <div
-              key={`${shelf.id}_${track.canonicalId}`}
-              onClick={() => onInspectTrack(track)}
-              onDoubleClick={() => onPlayShelfTrack(track, shelf)}
-              className="w-[154px] sm:w-[168px] shrink-0 snap-start group cursor-pointer"
-            >
-              <div className="relative aspect-square w-full rounded-xl overflow-hidden m3-cover">
-                <CoverArt
-                  src={track.coverUrl}
-                  alt={track.title}
-                  className="w-full h-full rounded-xl transition-transform duration-300 group-hover:scale-[1.03]"
-                  iconSize={28}
-                />
-
-                {/* Subtle hover scrim */}
-                <div
-                  aria-hidden="true"
-                  className={`absolute inset-0 bg-black/25 transition-opacity pointer-events-none ${
-                    isCurrent && isPlaying
-                      ? 'opacity-100'
-                      : 'opacity-0 group-hover:opacity-100'
-                  }`}
-                />
-
-                {/* Quick Save Heart Top-Right */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleSave(track);
-                  }}
-                  title={isSaved ? tr('取消收藏') : tr('收藏')}
-                  className={`absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center transition-opacity cursor-pointer ${
-                    isSaved
-                      ? 'opacity-100 bg-black/68 text-[var(--primary)]'
-                      : 'opacity-0 group-hover:opacity-100 bg-black/65 text-white/90 hover:text-white'
-                  }`}
-                >
-                  <Heart size={12} fill={isSaved ? 'currentColor' : 'none'} />
-                </button>
-
-                {/* Active EQ indicator bottom-left */}
-                {isCurrent && isPlaying && (
-                  <div className="absolute bottom-2.5 left-2.5 px-1.5 py-1 rounded-md bg-black/68 pointer-events-none">
-                    <span className="m3-eq" aria-hidden="true">
-                      <span />
-                      <span />
-                      <span />
-                    </span>
-                  </div>
-                )}
-
-                {/* Circular glass Play/Pause button bottom-right */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (isCurrent) {
-                      togglePlay();
-                    } else {
-                      onPlayShelfTrack(track, shelf);
-                    }
-                  }}
-                  title={isCurrent && isPlaying ? tr('暂停') : tr('播放')}
-                  className={`absolute bottom-2 right-2 w-8 h-8 rounded-full bg-black/72 hover:bg-black/88 text-white shadow-md flex items-center justify-center transition-all cursor-pointer ${
-                    isCurrent
-                      ? 'opacity-100'
-                      : 'opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0'
-                  }`}
-                >
-                  {isCurrent && isPlaying ? (
-                    <Pause size={13} fill="currentColor" />
-                  ) : (
-                    <Play size={13} fill="currentColor" className="ml-0.5" />
-                  )}
-                </button>
-              </div>
-
-              <div
-                className={`mt-2.5 text-[13px] font-medium truncate leading-snug ${
-                  isCurrent
-                    ? 'text-[var(--primary)]'
-                    : 'text-[var(--foreground)]'
-                }`}
-              >
-                {track.title}
-              </div>
-              <div className="mt-0.5 text-[12px] text-[var(--muted-foreground)] truncate leading-snug">
-                {track.artists.join(' / ')}
-              </div>
-            </div>
-          );
-        })}
+          ))}
+        </div>
+      </div>
+      <div ref={strip} className="m3-cover-strip m3-carousel-track motion-safe:scroll-smooth">
+        {tracks.map((track) => (
+          <button
+            key={track.canonicalId}
+            type="button"
+            onClick={() => onChoose(track)}
+            title={tr(playOnClick ? '播放《{0}》' : '切换主打至《{0}》', track.title)}
+            className="min-w-0 snap-start cursor-pointer text-left group rounded-xl focus-visible:outline-offset-[-2px]"
+          >
+            <CoverArt
+              src={track.coverUrl}
+              alt=""
+              className="aspect-square w-full rounded-xl motion-safe:transition-transform group-hover:-translate-y-0.5"
+              iconSize={28}
+            />
+            <span className="mt-2 block text-[13px] font-medium truncate">{track.title}</span>
+            <span className="block text-xs opacity-65 truncate">{track.artists.join(' / ')}</span>
+          </button>
+        ))}
       </div>
     </section>
   );
 }
 
-function RankedChartGridShelf({
+function SongList({
+  title,
+  tracks,
+  actions,
   shelf,
-  isExpanded,
-  forceTable,
-  selectedTrackId,
-  savedIds,
-  playlists,
-  onToggleExpand,
-  onInspectTrack,
-  onToggleSave,
-  onAddToPlaylist,
-  onPlayShelfTrack,
+  onSeeAll,
 }: {
-  shelf: RecommendationShelf;
-  isExpanded: boolean;
-  forceTable: boolean;
-  selectedTrackId?: string;
-  savedIds: Set<string>;
-  playlists: Playlist[];
-  onToggleExpand: () => void;
-  onInspectTrack: (track: CanonicalTrack) => void;
-  onToggleSave: (track: CanonicalTrack) => void;
-  onAddToPlaylist: (playlistId: string, track: CanonicalTrack) => void;
-  onPlayShelfTrack: (track: CanonicalTrack, shelf: RecommendationShelf) => void;
+  title: string;
+  tracks: CanonicalTrack[];
+  actions: TrackActions;
+  shelf?: RecommendationShelf;
+  onSeeAll?: () => void;
 }) {
-  const { activeTrack, isPlaying, togglePlay } = usePlayer();
-  const preferred = shelf.provider !== 'mixed' ? shelf.provider : undefined;
-
-  const fullTableRows: TrackTableRow[] = useMemo(
-    () =>
-      shelf.tracks.map((track) => ({
-        key: `${shelf.id}_${track.canonicalId}`,
-        track,
-        preferredProvider: preferred,
-      })),
-    [shelf.id, shelf.tracks, preferred],
-  );
-
-  const showFullTable = forceTable || isExpanded;
-  const gridTracks = shelf.tracks.slice(0, 12);
+  const { playTrack } = usePlayer();
+  const provider = shelf?.provider === 'mixed' ? undefined : shelf?.provider;
+  const rows = (onSeeAll ? tracks.slice(0, PREVIEW_SIZE) : tracks).map((track, index) => ({
+    key: `${track.canonicalId}_${index}`,
+    track,
+    preferredProvider: provider,
+    rank: shelf ? index + 1 : undefined,
+  }));
 
   return (
     <section>
-      <ShelfHeader
-        shelf={shelf}
-        onPlayAll={() => {
-          if (shelf.tracks[0]) {
-            onPlayShelfTrack(shelf.tracks[0], shelf);
-          }
-        }}
-        rightControls={
-          !forceTable && shelf.tracks.length > 12 ? (
+      <div className="flex items-center justify-between gap-3 mb-2">
+        <h2 className={`${heading} min-w-0 truncate`} title={title}>{title}</h2>
+        {!onSeeAll && (
+          <span className="text-xs tabular-nums mr-auto shrink-0 opacity-60">
+            {trackCount(tracks.length)}
+          </span>
+        )}
+        {onSeeAll ? (
+          <button
+            type="button"
+            onClick={onSeeAll}
+            className="flex items-center gap-1 h-8 text-xs opacity-65 hover:opacity-100 cursor-pointer"
+          >
+            {tr('全部')} <ChevronRight size={14} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              playTrack(tracks[0], provider, tracks);
+              actions.onInspectTrack(tracks[0]);
+            }}
+            className="m3-hark-cta inline-flex items-center gap-1.5 px-3 h-8 rounded-full text-xs shrink-0 cursor-pointer"
+          >
+            <Play size={12} fill="currentColor" />
+            {tr('播放全部')}
+          </button>
+        )}
+      </div>
+      <TrackTable {...actions} rows={rows} queueTracks={tracks} />
+    </section>
+  );
+}
+
+function useQQFeed(kind: QQPersonalFeed, provider?: ProviderPublicState) {
+  const [retry, setRetry] = useState(0);
+  const [feed, setFeed] = useState<{
+    provider: ProviderPublicState;
+    day: number;
+    retry: number;
+    expires: number;
+    tracks: CanonicalTrack[];
+  }>();
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const day = localDay(new Date());
+  const current = feed && feed.provider === provider && feed.day === day ? feed : undefined;
+  const tracks = current?.tracks ?? [];
+  const loading = Boolean(provider && (pending || (!current && !error)));
+
+  useEffect(() => {
+    if (!provider || (current?.retry === retry && current.expires > Date.now())) {
+      setPending(false);
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    setPending(true);
+    setError('');
+    api.getQQPersonalTracks(kind, retry > (current?.retry ?? 0), signal)
+      .then((res) => {
+        if (signal.aborted) return;
+        setFeed({
+          provider, day, retry, tracks: res.tracks,
+          expires: kind === 'daily' ? Infinity : Date.now() + 10 * 60_000,
+        });
+      })
+      .catch((err) => { if (!signal.aborted) setError(tr(err.message)); })
+      .finally(() => { if (!signal.aborted) setPending(false); });
+    return () => controller.abort();
+  }, [kind, provider, retry, day, current]);
+
+  return { tracks, error, loading, refresh: () => setRetry((n) => n + 1) };
+}
+
+function QQPersonalSection({ provider, actions, daily }: {
+  provider: ProviderPublicState;
+  actions: TrackActions;
+  daily: ReturnType<typeof useQQFeed>;
+}) {
+  const { playTrack } = usePlayer();
+  const [tab, setTab] = useState<QQPersonalFeed>('daily');
+  const [expanded, setExpanded] = useState(false);
+  const radio = tab === 'radio';
+  const station = useQQFeed('radio', radio ? provider : undefined);
+  const { tracks, error, loading, refresh } = radio ? station : daily;
+
+  return (
+    <section aria-label={tr('QQ音乐')} aria-busy={loading}>
+      <div className="flex items-center flex-wrap gap-2 mb-2">
+        <div className="flex items-center gap-2 mr-auto">
+          <ProviderIcon provider="qqmusic" size={19} />
+          {(['daily', 'radio'] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              aria-pressed={tab === kind}
+              onClick={() => { setTab(kind); setExpanded(false); }}
+              className="cursor-pointer py-1.5 px-1 text-sm opacity-55 hover:opacity-100 aria-pressed:opacity-100 aria-pressed:font-semibold"
+            >
+              {kind === 'daily' ? tr('每日推荐') : tr('猜你喜欢')}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2 ml-auto">
+          {(radio || error) && (
             <button
               type="button"
-              onClick={onToggleExpand}
-              className="h-7 px-2.5 rounded-full text-[11.5px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer transition-colors"
+              onClick={refresh}
+              disabled={loading}
+              className="inline-flex items-center gap-1 text-xs h-8 px-1 opacity-70 hover:opacity-100 cursor-pointer"
             >
-              {isExpanded ? tr('收起') : tr('全部')}
+              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+              {error ? tr('重试') : tr('换一批')}
             </button>
-          ) : undefined
-        }
-      />
-
-      {showFullTable ? (
-        <div className="m3-hark-panel rounded-[24px] p-2">
-          <TrackTable
-            rows={fullTableRows}
-            selectedTrackId={selectedTrackId}
-            savedIds={savedIds}
-            playlists={playlists}
-            onInspectTrack={onInspectTrack}
-            onToggleSave={onToggleSave}
-            onAddToPlaylist={onAddToPlaylist}
-            queueTracks={shelf.tracks}
-          />
+          )}
+          {tracks.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                playTrack(tracks[0], 'qqmusic', tracks);
+                actions.onInspectTrack(tracks[0]);
+              }}
+              className="m3-hark-cta inline-flex items-center gap-1.5 px-3 h-8 rounded-full text-xs cursor-pointer"
+            >
+              <Play size={12} fill="currentColor" />
+              {tr('播放全部')} · {tracks.length}
+            </button>
+          )}
         </div>
-      ) : (
-        <div className="m3-hark-panel rounded-[24px] p-2.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-0.5">
-          {gridTracks.map((track, idx) => {
-            const isSelected = selectedTrackId === track.canonicalId;
-            const isCurrent = activeTrack?.canonicalId === track.canonicalId;
-            const isSaved = savedIds.has(track.canonicalId);
-
-            return (
-              <div
-                key={`${shelf.id}_${track.canonicalId}`}
-                onClick={() => onInspectTrack(track)}
-                onDoubleClick={() => onPlayShelfTrack(track, shelf)}
-                className={`group h-[58px] px-2.5 rounded-2xl flex items-center gap-3 cursor-pointer transition-colors ${
-                  isSelected && !isCurrent
-                    ? 'm3-row-selected'
-                    : 'hover:bg-[var(--sidebar-row-hover)]'
-                }`}
-              >
-                <span
-                  className={`w-5 text-center text-[12px] font-mono tabular-nums shrink-0 ${
-                    isCurrent
-                      ? 'text-[var(--primary)] font-semibold'
-                      : 'text-[var(--muted-foreground)]/70'
-                  }`}
-                >
-                  {idx + 1}
-                </span>
-
-                <div className="relative w-11 h-11 shrink-0">
-                  <CoverArt
-                    src={track.coverUrl}
-                    alt={track.title}
-                    className="w-11 h-11 rounded-md"
-                    iconSize={16}
-                  />
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (isCurrent) {
-                        togglePlay();
-                      } else {
-                        onPlayShelfTrack(track, shelf);
-                      }
-                    }}
-                    className={`absolute inset-0 rounded-md flex items-center justify-center text-white transition-opacity cursor-pointer ${
-                      isCurrent && isPlaying
-                        ? 'opacity-100 bg-black/45 group-hover:bg-black/55'
-                        : 'opacity-0 group-hover:opacity-100 bg-black/55'
-                    }`}
-                  >
-                    {isCurrent && isPlaying ? (
-                      <>
-                        <span className="m3-eq group-hover:hidden" aria-hidden="true">
-                          <span />
-                          <span />
-                          <span />
-                        </span>
-                        <Pause
-                          size={14}
-                          fill="currentColor"
-                          className="hidden group-hover:block"
-                        />
-                      </>
-                    ) : (
-                      <Play size={14} fill="currentColor" className="ml-0.5" />
-                    )}
-                  </button>
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <div
-                    className={`text-[13px] font-medium truncate leading-snug ${
-                      isCurrent
-                        ? 'text-[var(--primary)]'
-                        : 'text-[var(--foreground)]'
-                    }`}
-                  >
-                    {track.title}
-                  </div>
-                  <div className="text-[11.5px] text-[var(--muted-foreground)] truncate leading-snug mt-0.5">
-                    {track.artists.join(' / ')}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleSave(track);
-                  }}
-                  title={isSaved ? tr('取消收藏') : tr('收藏')}
-                  className={`p-1.5 rounded-md transition-opacity cursor-pointer shrink-0 ${
-                    isSaved
-                      ? 'opacity-100 text-[var(--primary)]'
-                      : 'opacity-0 group-hover:opacity-100 text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]'
-                  }`}
-                >
-                  <Heart size={13} fill={isSaved ? 'currentColor' : 'none'} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
+      </div>
+      {loading && !tracks.length && <div role="status" aria-label={tr('加载中…')} className="py-6"><Loader2 size={18} className="mx-auto animate-spin opacity-60" /></div>}
+      {error && <p role="alert" className="text-xs py-3 opacity-75">{error}</p>}
+      {tracks.length > 0 && (
+        <TrackTable
+          {...actions}
+          rows={(expanded ? tracks : tracks.slice(0, PREVIEW_SIZE)).map((track) => ({
+            track, preferredProvider: 'qqmusic', key: track.sources[0].providerTrackId,
+          }))}
+          queueTracks={tracks}
+        />
+      )}
+      {tracks.length > PREVIEW_SIZE && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className="flex items-center gap-1.5 mx-auto px-3 py-2 text-xs opacity-70 hover:opacity-100 cursor-pointer"
+        >
+          {expanded ? tr('收起') : tr('查看全部 {0} 首', tracks.length)}
+          <ChevronDown size={14} className={expanded ? 'rotate-180' : ''} />
+        </button>
       )}
     </section>
+  );
+}
+
+function Charts({ shelves, actions }: { shelves: RecommendationShelf[]; actions: TrackActions }) {
+  const [filter, setFilter] = useState<ProviderId | 'all'>('all');
+  const [selected, setSelected] = useState<string>();
+  const providers = [...new Set(shelves.map((s) => s.provider).filter((p) => p !== 'mixed'))];
+  const currentFilter = filter !== 'all' && providers.includes(filter) ? filter : 'all';
+  const visible = shelves.filter((s) => currentFilter === 'all' || s.provider === currentFilter);
+  const active = visible.find((s) => s.id === selected) ?? visible[0];
+
+  return (
+    <div className="space-y-5">
+      {providers.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {(['all', ...providers] as const).map((pid) => (
+            <button
+              key={pid}
+              type="button"
+              onClick={() => setFilter(pid)}
+              aria-pressed={currentFilter === pid}
+              className={`shrink-0 h-7 px-3 rounded-full text-xs cursor-pointer ${currentFilter === pid ? 'm3-hark-cta' : 'm3-hark-action-btn'}`}
+            >
+              {pid === 'all' ? tr('全部') : PROVIDER_UI_META[pid].name}
+            </button>
+          ))}
+        </div>
+      )}
+      {visible.length > 1 && (
+        <div className="grid grid-cols-2 @min-[600px]:grid-cols-3 gap-2">
+          {visible.map((shelf) => (
+            <button
+              type="button"
+              key={shelf.id}
+              onClick={() => setSelected(shelf.id)}
+              title={tr(shelf.title)}
+              aria-pressed={active === shelf}
+              className="flex items-center gap-2 p-1 pr-2 rounded-xl text-left cursor-pointer bg-[var(--accent)] hover:bg-[var(--sidebar-row-hover)] aria-pressed:ring-1 aria-pressed:ring-current/50"
+            >
+              <CoverArt src={shelf.tracks[0].coverUrl} alt="" className="size-10 rounded-lg" />
+              <span className="text-xs font-medium line-clamp-2 wrap-anywhere">{tr(shelf.title)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <SongList key={active.id} title={tr(active.title)} tracks={active.tracks} shelf={active} actions={actions} />
+    </div>
   );
 }
 
@@ -573,6 +436,7 @@ export function RecommendView({
   sidebarOpen,
   onToggleSidebar,
   data,
+  qqProvider,
   loading,
   error,
   playlists,
@@ -589,6 +453,7 @@ export function RecommendView({
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   data: RecommendationsResponse | null;
+  qqProvider?: ProviderPublicState;
   loading: boolean;
   error: string | null;
   playlists: Playlist[];
@@ -600,65 +465,41 @@ export function RecommendView({
   onInspectTrack: (track: CanonicalTrack) => void;
 }) {
   const { activeTrack, isPlaying, playTrack, togglePlay } = usePlayer();
-  const [filter, setFilter] = useState<'all' | ProviderId>('all');
-  const [showPlatformShelves, setShowPlatformShelves] = useState(false);
-  const [expandedShelves, setExpandedShelves] = useState<
-    Record<string, boolean>
-  >({});
+  const [section, setSection] = useState<Section>('featured');
+  const [selectedId, setSelectedId] = useState<string>();
+  const scroller = useRef<HTMLDivElement>(null);
+  const day = localDay(new Date());
+  const { shelves, picks, newTracks } = useMemo(
+    () => recommendationFeed(data?.shelves ?? [], day),
+    [data, day],
+  );
+  const provider = qqProvider?.enabled && qqProvider.account?.hasPersonalRecommendations
+    ? qqProvider : undefined;
+  const daily = useQQFeed('daily', provider);
+  const dailyPicks = useMemo(() => dailySpotlight(daily.tracks), [daily.tracks]);
+  const personalized = Boolean(provider && dailyPicks.length);
+  const lineup = personalized ? dailyPicks : picks;
+  const featured = lineup.find((track) => track.canonicalId === selectedId) ?? lineup[0];
+  const choices = lineup.slice(0, 5);
+  if (featured && !choices.includes(featured)) choices[choices.length - 1] = featured;
+  const others = picks.filter((track) => track.canonicalId !== featured?.canonicalId);
+  const preview = newTracks.filter((track) => track.canonicalId !== featured?.canonicalId);
+  const actions = { selectedTrackId, savedIds, playlists, onInspectTrack, onToggleSave, onAddToPlaylist };
 
-  const authorityShelves = useMemo(() => {
-    if (!data) return [];
-    return data.shelves.filter((s) => s.category === 'authority');
-  }, [data]);
-
-  const platformShelves = useMemo(() => {
-    if (!data) return [];
-    return data.shelves.filter((s) => s.category !== 'authority');
-  }, [data]);
-
-  const availableProviders = useMemo(() => {
-    const seen = new Set<ProviderId>();
-    const out: ProviderId[] = [];
-    for (const s of platformShelves) {
-      if (s.provider !== 'mixed' && !seen.has(s.provider)) {
-        seen.add(s.provider);
-        out.push(s.provider);
-      }
-    }
-    return out;
-  }, [platformShelves]);
-
-  const effectiveFilter =
-    filter === 'all' || availableProviders.includes(filter) ? filter : 'all';
-
-  const visiblePlatformShelves: RecommendationShelf[] = useMemo(() => {
-    if (effectiveFilter === 'all') return platformShelves;
-    return platformShelves.filter((s) => s.provider === effectiveFilter);
-  }, [platformShelves, effectiveFilter]);
-
-  const featuredAuthorityShelves = useMemo(() => {
-    if (authorityShelves.length < 2) return [];
-    return authorityShelves.slice(0, 3);
-  }, [authorityShelves]);
-
-  const toggleExpand = (shelfId: string) => {
-    setExpandedShelves((prev) => ({ ...prev, [shelfId]: !prev[shelfId] }));
+  const personal = provider
+    ? <QQPersonalSection key="personal" provider={provider} actions={actions} daily={daily} />
+    : null;
+  const selectSection = (next: Section) => {
+    startTransition(() => setSection(next));
+    scroller.current?.scrollTo({ top: 0 });
   };
-
-  const playShelfTrack = (
-    track: CanonicalTrack,
-    shelf: RecommendationShelf,
-  ) => {
-    const preferred = shelf.provider !== 'mixed' ? shelf.provider : undefined;
-    playTrack(track, preferred, shelf.tracks);
-    onInspectTrack(track);
+  const chooseTrack = (track: CanonicalTrack) => {
+    setSelectedId(track.canonicalId);
+    scroller.current?.scrollTo({ top: 0 });
   };
-
-  const pageTitle = tr('权威榜单');
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 bg-transparent">
-      {/* Clean Minimal Top Window Bar */}
+    <div className="flex flex-col flex-1 min-h-0 min-w-0">
       <header
         className="relative m3-workspace-header flex items-center justify-between gap-3 shrink-0 drag-region"
       >
@@ -692,234 +533,119 @@ export function RecommendView({
             onSelectMode={onSelectTopMode}
           />
         )}
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            title={tr('刷新')}
-            className="h-11 w-11 rounded-full m3-hark-orb-btn flex items-center justify-center disabled:opacity-45 cursor-pointer no-drag"
-          >
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-          </button>
-        </div>
       </header>
-
-      {/* Wide Editorial Scroll Canvas */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-[var(--workspace-content-max-width)] mx-auto px-6 lg:px-8 pt-2 pb-12">
-          {/* Editorial Page Header */}
-          <div className="pb-4 mb-7 border-b border-[var(--border)] flex flex-wrap items-end justify-between gap-4">
-            <div className="flex items-center gap-2.5">
-              <Trophy size={22} className="text-[var(--foreground)]/80" />
-              <h1 className="text-[28px] font-semibold tracking-[-0.03em] text-[var(--foreground)] leading-none">
-                {pageTitle}
-              </h1>
-            </div>
-
-            {platformShelves.length > 0 && (
+      <div ref={scroller} className="flex-1 overflow-y-auto">
+        <div className="@container max-w-[var(--workspace-content-max-width)] mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-12">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <h1 className="text-[23px] @min-[720px]:text-[27px] font-semibold tracking-tight">
+              {tr('推荐')}
+            </h1>
+            <nav aria-label={tr('推荐')} className="ml-auto flex items-center gap-3 @min-[480px]:gap-5">
+              {([['featured', tr('精选')], ['charts', tr('榜单')], ['new', tr('新歌')]] as const).map(([id, label]) => (
+                <button
+                  type="button"
+                  key={id}
+                  onClick={() => selectSection(id)}
+                  aria-pressed={section === id}
+                  className="relative py-2 text-[13px] opacity-60 hover:opacity-100 cursor-pointer aria-pressed:opacity-100 aria-pressed:font-semibold"
+                >
+                  {label}
+                  {section === id && <span className="absolute left-1/2 -translate-x-1/2 bottom-0 h-0.5 w-4 rounded-full bg-current" />}
+                </button>
+              ))}
               <button
                 type="button"
-                onClick={() => setShowPlatformShelves((v) => !v)}
-                className="h-8 px-3.5 rounded-full m3-hark-action-btn text-[12px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center gap-2 cursor-pointer m3-press"
+                onClick={() => {
+                  if (section === 'featured' && featured) {
+                    chooseTrack(lineup[(lineup.indexOf(featured) + 1) % lineup.length]);
+                  }
+                  onRefresh();
+                }}
+                title={tr('刷新')}
+                disabled={loading}
+                className={`${circleButton} size-8 disabled:opacity-45`}
               >
-                <span className="inline-flex items-center gap-1">
-                  {availableProviders.slice(0, 4).map((pid) => (
-                    <ProviderIcon key={pid} provider={pid} size={12} />
-                  ))}
-                </span>
-                <span>
-                  {showPlatformShelves
-                    ? tr('收起各平台推荐')
-                    : tr('各平台推荐 ({0})', platformShelves.length)}
-                </span>
-                <ChevronDown
-                  size={13}
-                  className={`transition-transform duration-200 ${
-                    showPlatformShelves ? 'rotate-180' : ''
-                  }`}
-                />
+                <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
               </button>
-            )}
+            </nav>
           </div>
 
           {error && (
-            <div className="mb-6 px-3.5 py-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400 text-xs">
-              {error}
-            </div>
+            <div role="alert" className="mb-5 text-rose-500 text-xs wrap-anywhere">{error}</div>
           )}
-
-          {!data && loading && (
-            <div className="flex items-center justify-center py-24 gap-2 text-xs text-[var(--muted-foreground)]">
-              <Loader2 size={14} className="animate-spin" />
-              <span>{tr('加载中...')}</span>
-            </div>
-          )}
-
-          {data &&
-            authorityShelves.length === 0 &&
-            platformShelves.length === 0 &&
-            !loading && (
-              <div className="flex flex-col items-center justify-center py-24 gap-2 text-xs text-[var(--muted-foreground)]">
-                <Compass size={18} className="opacity-35" />
-                <span>{tr('暂无榜单数据')}</span>
-              </div>
-            )}
-
-          {authorityShelves.length > 0 && (
-            <div className="space-y-9">
-              {/* Featured Global Authoritative Charts Hero Row */}
-              {featuredAuthorityShelves.length >= 2 && (
-                <section>
-                  <div className="flex items-center justify-between pb-3">
-                    <h2 className="text-[17px] font-semibold tracking-tight text-[var(--foreground)]">
-                      {tr('全球风向标')}
-                    </h2>
+          {section === 'featured' && personal && (!featured || (daily.loading && !personalized)) ? (
+            <div className="space-y-6 @min-[800px]:space-y-8">
+              {daily.loading && (
+                <div aria-hidden="true" className="m3-spotlight">
+                  <div className="space-y-4">
+                    <div className="h-3 w-20 bg-current opacity-[0.09] rounded-full" />
+                    <div className="h-8 w-4/5 bg-current opacity-[0.09] rounded-xl" />
+                    <div className="h-3 w-1/2 bg-current opacity-[0.09] rounded-full" />
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-                    {featuredAuthorityShelves.map((shelf) => (
-                      <FeaturedHeroCard
-                        key={`hero_${shelf.id}`}
-                        shelf={shelf}
-                        kickerPrefix={tr(shelf.subtitle || '权威榜单')}
-                        onSelectPlatform={() => {}}
-                        onPlayShelf={(s) => {
-                          if (s.tracks[0]) playShelfTrack(s.tracks[0], s);
-                        }}
-                        onInspectTrack={onInspectTrack}
-                        activeTrackId={activeTrack?.canonicalId}
-                        isPlaying={isPlaying}
-                        onTogglePlay={togglePlay}
-                      />
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* Authoritative Ranked Charts */}
-              {authorityShelves.map((shelf) => (
-                <RankedChartGridShelf
-                  key={shelf.id}
-                  shelf={shelf}
-                  isExpanded={Boolean(expandedShelves[shelf.id])}
-                  forceTable={false}
-                  selectedTrackId={selectedTrackId}
-                  savedIds={savedIds}
-                  playlists={playlists}
-                  onToggleExpand={() => toggleExpand(shelf.id)}
-                  onInspectTrack={onInspectTrack}
-                  onToggleSave={onToggleSave}
-                  onAddToPlaylist={onAddToPlaylist}
-                  onPlayShelfTrack={playShelfTrack}
-                />
-              ))}
-            </div>
-          )}
-
-          {/* Per-Platform Recommendations — Hidden by default until user manually opens */}
-          {platformShelves.length > 0 && (
-            <div className="mt-10 pt-6 border-t border-[var(--border)]">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowPlatformShelves((v) => !v)}
-                  className="inline-flex items-center gap-2.5 text-[15px] font-medium text-[var(--foreground)] hover:opacity-85 cursor-pointer"
-                >
-                  <span>{tr('各平台自带推荐')}</span>
-                  <span className="text-[12px] font-mono text-[var(--muted-foreground)]">
-                    {platformShelves.length}
-                  </span>
-                  <ChevronDown
-                    size={15}
-                    className={`text-[var(--muted-foreground)] transition-transform duration-200 ${
-                      showPlatformShelves ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {showPlatformShelves && availableProviders.length > 1 && (
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-drag pb-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setFilter('all')}
-                      className={`h-8 px-3 rounded-full text-[12px] shrink-0 cursor-pointer m3-press ${
-                        effectiveFilter === 'all'
-                          ? 'm3-hark-cta font-medium'
-                          : 'm3-hark-action-btn text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                      }`}
-                    >
-                      {tr('全部')}
-                    </button>
-                    {availableProviders.map((pid) => {
-                      const meta = PROVIDER_UI_META[pid];
-                      const active = effectiveFilter === pid;
-                      return (
-                        <button
-                          key={pid}
-                          type="button"
-                          onClick={() => setFilter(pid)}
-                          title={meta?.name ?? pid}
-                          aria-label={meta?.name ?? pid}
-                          className={`h-8 w-8 rounded-full shrink-0 inline-flex items-center justify-center cursor-pointer m3-press ${
-                            active
-                              ? 'm3-hark-cta'
-                              : 'm3-hark-action-btn text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                          }`}
-                        >
-                          <ProviderIcon
-                            provider={pid}
-                            size={15}
-                            colored={!active}
-                          />
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {showPlatformShelves && (
-                <div className="mt-6 space-y-9">
-                  {visiblePlatformShelves.map((shelf, idx) => {
-                    const isChart = CHART_SHELF_IDS.has(shelf.id);
-                    const useRankedGrid =
-                      effectiveFilter === 'all'
-                        ? isChart && shelf.id !== 'qq_new'
-                        : isChart || idx % 2 === 1;
-
-                    if (useRankedGrid) {
-                      return (
-                        <RankedChartGridShelf
-                          key={shelf.id}
-                          shelf={shelf}
-                          isExpanded={Boolean(expandedShelves[shelf.id])}
-                          forceTable={effectiveFilter !== 'all'}
-                          selectedTrackId={selectedTrackId}
-                          savedIds={savedIds}
-                          playlists={playlists}
-                          onToggleExpand={() => toggleExpand(shelf.id)}
-                          onInspectTrack={onInspectTrack}
-                          onToggleSave={onToggleSave}
-                          onAddToPlaylist={onAddToPlaylist}
-                          onPlayShelfTrack={playShelfTrack}
-                        />
-                      );
-                    }
-
-                    return (
-                      <ArtworkCarouselShelf
-                        key={shelf.id}
-                        shelf={shelf}
-                        savedIds={savedIds}
-                        onInspectTrack={onInspectTrack}
-                        onToggleSave={onToggleSave}
-                        onPlayShelfTrack={playShelfTrack}
-                      />
-                    );
-                  })}
+                  <div className="m3-record bg-current opacity-[0.09] -rotate-5" />
                 </div>
               )}
+              {personal}
+            </div>
+          ) : !featured || (section !== 'featured' && !shelves.length) ? (
+            <div className="flex items-center justify-center py-24 gap-2 text-xs opacity-65">
+              {loading ? <Loader2 size={16} className="animate-spin" /> : <Compass size={18} />}
+              {loading ? tr('加载中…') : tr('暂无榜单数据')}
+            </div>
+          ) : section === 'charts' ? (
+            <Charts shelves={shelves} actions={actions} />
+          ) : section === 'new' ? (
+            newTracks.length > 0 ? (
+              <SongList title={tr('新歌速递')} tracks={newTracks} actions={actions} />
+            ) : (
+              <p className="text-center text-sm py-20 opacity-65">{tr('暂无新歌，试试其他榜单。')}</p>
+            )
+          ) : (
+            <div className="space-y-6 @min-[800px]:space-y-8">
+              <Spotlight
+                track={featured}
+                choices={choices}
+                playing={activeTrack?.canonicalId === featured.canonicalId && isPlaying}
+                saved={savedIds.has(featured.canonicalId)}
+                onChoose={chooseTrack}
+                onPlay={() => {
+                  if (activeTrack?.canonicalId === featured.canonicalId) {
+                    togglePlay();
+                  } else {
+                    const queue = [featured, ...lineup.filter((track) => track !== featured)];
+                    playTrack(featured, personalized ? 'qqmusic' : undefined, queue);
+                    onInspectTrack(featured);
+                  }
+                }}
+                onSave={() => onToggleSave(featured)}
+              />
+              {personal}
+              {others.length > 0 && (
+                <CoverStrip
+                  tracks={others}
+                  playOnClick={personalized}
+                  onChoose={personalized ? (track) => {
+                    playTrack(track, undefined, others);
+                    onInspectTrack(track);
+                  } : chooseTrack}
+                />
+              )}
+              {preview.length > 0 ? (
+                <SongList
+                  title={tr('新歌速递')}
+                  tracks={preview}
+                  actions={actions}
+                  onSeeAll={() => selectSection('new')}
+                />
+              ) : shelves.length > 0 ? (
+                <SongList
+                  title={tr(shelves[0].title)}
+                  tracks={shelves[0].tracks}
+                  shelf={shelves[0]}
+                  actions={actions}
+                  onSeeAll={() => selectSection('charts')}
+                />
+              ) : null}
             </div>
           )}
         </div>

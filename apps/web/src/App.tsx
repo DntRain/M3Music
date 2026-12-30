@@ -1,8 +1,11 @@
 import { tr, useLanguage } from './lib/i18n';
 import {
+  Activity,
   Suspense,
+  ViewTransition,
   lazy,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -151,6 +154,19 @@ function loadInitialSessions(): SearchSession[] {
     // ignore malformed storage
   }
   return [];
+}
+
+function WorkspacePane({ tab, children }: { tab: NavTab; children: React.ReactNode }) {
+  return (
+    <ViewTransition name="aoko-workspace">
+      <main
+        data-page={tab}
+        className="relative col-start-2 z-10 flex-1 min-w-0 flex flex-col min-h-0 m3-canvas-pane"
+      >
+        {children}
+      </main>
+    </ViewTransition>
+  );
 }
 
 function Workbench() {
@@ -1134,7 +1150,7 @@ function Workbench() {
             thinkingLevel: chatThinkingLevel,
             history: prevMsgs.slice(-12).map((m) => ({
               role: m.role,
-              text: m.text,
+              text: m.text.slice(0, 4000),
             })),
             context: {
               activeTrack: includeNowPlayingContext ? activeTrack : null,
@@ -1146,6 +1162,7 @@ function Workbench() {
           controller.signal,
         );
 
+        if (controller.signal.aborted) return;
         let actionNote: string | undefined;
         if (res.action?.autoExecute && res.tracks.length > 0) {
           if (res.action.type === 'play_now') {
@@ -1170,6 +1187,7 @@ function Workbench() {
           tracks: res.tracks,
           action: res.action,
           followUps: res.followUps,
+          skillsUsed: res.skillsUsed,
           actionNote,
           timestamp: Date.now(),
         };
@@ -1193,7 +1211,7 @@ function Workbench() {
           return [entry, ...rest].slice(0, 20);
         });
       } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError') {
+        if (controller.signal.aborted || (err as { name?: string })?.name === 'AbortError') {
           return;
         }
         setChatError(err instanceof Error ? err.message : String(err));
@@ -1478,6 +1496,12 @@ function Workbench() {
     };
   }
 
+  // Keep navigation controls responsive while the current page stays visible
+  // until React can commit the next lazy chunk, even on rapid tab changes.
+  const page = useDeferredValue(useMemo(() => ({
+    tab: activeTab, sessionMode, librarySubTab, playlistMode, selectedPlaylistId, selectedCloud,
+  }), [activeTab, sessionMode, librarySubTab, playlistMode, selectedPlaylistId, selectedCloud]));
+
   const sidebarSections: SidebarSectionsProps = {
     playlistsOpen,
     onTogglePlaylists: () => {
@@ -1548,9 +1572,9 @@ function Workbench() {
         />
 
         {/* Main Content Deck */}
-        <main className="relative col-start-2 z-10 flex-1 min-w-0 flex flex-col min-h-0 m3-canvas-pane">
-          <Suspense fallback={<div className="flex-1 min-h-0" />}>
-            {activeTab === 'hub' && (
+        <Suspense fallback={null}>
+          <WorkspacePane tab={page.tab}>
+            {page.tab === 'hub' && (
               <SidebarHubView
                 sections={sidebarSections}
                 onSelectTopMode={handleSelectTopMode}
@@ -1574,14 +1598,14 @@ function Workbench() {
               />
             )}
 
-            {activeTab === 'discover' && (
+            {page.tab === 'discover' && (
               <SearchWorkspace
                 theme={theme}
                 compactMode={isCompactViewport}
                 onSelectTopMode={handleSelectTopMode}
                 sidebarOpen={sidebarOpen}
                 onToggleSidebar={() => setSidebarOpen((v) => !v)}
-                sessionMode={sessionMode}
+                sessionMode={page.sessionMode}
                 onSessionModeChange={setSessionMode}
                 onNewSession={handleNewSearch}
                 query={query}
@@ -1639,9 +1663,9 @@ function Workbench() {
               />
             )}
 
-            {activeTab === 'radio' && (
+            {page.tab === 'radio' && (
               <RadioView
-                shortcutsEnabled={!detailsTrack && !paletteOpen && !nowPlayingOpen && settingsTab === null}
+                shortcutsEnabled={activeTab === 'radio' && !detailsTrack && !paletteOpen && !nowPlayingOpen && settingsTab === null}
                 compactMode={isCompactViewport}
                 onSelectTopMode={handleSelectTopMode}
                 onOpenPalette={() => setPaletteOpen(true)}
@@ -1659,34 +1683,37 @@ function Workbench() {
               />
             )}
 
-            {activeTab === 'recommend' && (
-              <RecommendView
-                compactMode={isCompactViewport}
-                onSelectTopMode={handleSelectTopMode}
-                onOpenPalette={() => setPaletteOpen(true)}
-                sidebarOpen={sidebarOpen}
-                onToggleSidebar={() => setSidebarOpen((v) => !v)}
-                data={recommendations}
-                loading={recommendLoading}
-                error={recommendError}
-                playlists={playlists}
-                selectedTrackId={inspectedTrack?.canonicalId}
-                savedIds={savedIds}
-                onRefresh={() => void loadRecommendations(true)}
-                onToggleSave={(t) => void handleToggleSave(t)}
-                onAddToPlaylist={(pid, t) => void handleAddToPlaylist(pid, t)}
-                onInspectTrack={(t) => void inspectTrack(t)}
-              />
+            {(page.tab === 'recommend' || recommendations || recommendLoading) && (
+              <Activity mode={page.tab === 'recommend' ? 'visible' : 'hidden'}>
+                <RecommendView
+                  compactMode={isCompactViewport}
+                  onSelectTopMode={handleSelectTopMode}
+                  onOpenPalette={() => setPaletteOpen(true)}
+                  sidebarOpen={sidebarOpen}
+                  onToggleSidebar={() => setSidebarOpen((v) => !v)}
+                  data={recommendations}
+                  qqProvider={providers.find((p) => p.manifest.id === 'qqmusic')}
+                  loading={recommendLoading}
+                  error={recommendError}
+                  playlists={playlists}
+                  selectedTrackId={inspectedTrack?.canonicalId}
+                  savedIds={savedIds}
+                  onRefresh={() => void loadRecommendations(true)}
+                  onToggleSave={(t) => void handleToggleSave(t)}
+                  onAddToPlaylist={(pid, t) => void handleAddToPlaylist(pid, t)}
+                  onInspectTrack={(t) => void inspectTrack(t)}
+                />
+              </Activity>
             )}
 
-            {activeTab === 'library' && (
+            {page.tab === 'library' && (
               <LibraryView
                 compactMode={isCompactViewport}
                 onSelectTopMode={handleSelectTopMode}
                 onOpenPalette={() => setPaletteOpen(true)}
                 sidebarOpen={sidebarOpen}
                 onToggleSidebar={() => setSidebarOpen((v) => !v)}
-                subTab={librarySubTab}
+                subTab={page.librarySubTab}
                 savedTracks={savedTracks}
                 localTracks={localTracks}
                 localVariants={localVariants}
@@ -1714,35 +1741,37 @@ function Workbench() {
               />
             )}
 
-            {activeTab === 'playlists' && (
-              <PlaylistsView
-                compactMode={isCompactViewport}
-                onSelectTopMode={handleSelectTopMode}
-                onOpenPalette={() => setPaletteOpen(true)}
-                sidebarOpen={sidebarOpen}
-                onToggleSidebar={() => setSidebarOpen((v) => !v)}
-                mode={playlistMode}
-                selectedCloud={playlistMode === 'cloud' ? selectedCloud : null}
-                onSelectCloud={setSelectedCloud}
-                playlists={playlists}
-                selectedPlaylistId={selectedPlaylistId}
-                cloudData={cloudPlaylists}
-                cloudLoading={cloudPlaylistsLoading}
-                cloudError={cloudPlaylistsError}
-                onRefreshCloud={() => void loadCloudPlaylists(true)}
-                selectedTrackId={inspectedTrack?.canonicalId}
-                savedIds={savedIds}
-                onCreatePlaylist={handleCreatePlaylist}
-                onDeletePlaylist={handleDeletePlaylist}
-                onAddToPlaylist={handleAddToPlaylist}
-                onRemoveItem={handleRemovePlaylistItem}
-                onImportPlaylist={handleImportPlaylist}
-                onToggleSave={(t) => void handleToggleSave(t)}
-                onInspectTrack={(t) => void inspectTrack(t)}
-              />
+            {(page.tab === 'playlists' || (page.playlistMode === 'cloud' && page.selectedCloud)) && (
+              <Activity mode={page.tab === 'playlists' ? 'visible' : 'hidden'}>
+                <PlaylistsView
+                  compactMode={isCompactViewport}
+                  onSelectTopMode={handleSelectTopMode}
+                  onOpenPalette={() => setPaletteOpen(true)}
+                  sidebarOpen={sidebarOpen}
+                  onToggleSidebar={() => setSidebarOpen((v) => !v)}
+                  mode={page.playlistMode}
+                  selectedCloud={page.playlistMode === 'cloud' ? page.selectedCloud : null}
+                  onSelectCloud={setSelectedCloud}
+                  playlists={playlists}
+                  selectedPlaylistId={page.selectedPlaylistId}
+                  cloudData={cloudPlaylists}
+                  cloudLoading={cloudPlaylistsLoading}
+                  cloudError={cloudPlaylistsError}
+                  onRefreshCloud={() => void loadCloudPlaylists(true)}
+                  selectedTrackId={inspectedTrack?.canonicalId}
+                  savedIds={savedIds}
+                  onCreatePlaylist={handleCreatePlaylist}
+                  onDeletePlaylist={handleDeletePlaylist}
+                  onAddToPlaylist={handleAddToPlaylist}
+                  onRemoveItem={handleRemovePlaylistItem}
+                  onImportPlaylist={handleImportPlaylist}
+                  onToggleSave={(t) => void handleToggleSave(t)}
+                  onInspectTrack={(t) => void inspectTrack(t)}
+                />
+              </Activity>
             )}
 
-            {activeTab === 'history' && (
+            {page.tab === 'history' && (
               <HistoryView
                 compactMode={isCompactViewport}
                 onSelectTopMode={handleSelectTopMode}
@@ -1761,8 +1790,8 @@ function Workbench() {
                 onInspectTrack={(t) => void inspectTrack(t)}
               />
             )}
-          </Suspense>
-        </main>
+          </WorkspacePane>
+        </Suspense>
 
         <PlayerDock
           showSettings={sidebarOpen && !isCompactViewport}

@@ -22,6 +22,7 @@ export interface ChatMessageRecord {
   tracks?: CanonicalTrack[];
   action?: AiChatActionDirective;
   followUps?: string[];
+  skillsUsed?: string[];
   savedPlaylistName?: string;
   actionNote?: string;
   timestamp: number;

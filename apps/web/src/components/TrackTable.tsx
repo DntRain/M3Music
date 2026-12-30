@@ -1,16 +1,16 @@
 import { tr } from '../lib/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Heart, ListEnd, ListPlus, Pause, Play, Trash2 } from 'lucide-react';
+import { ExternalLink, Heart, ListEnd, ListPlus, Pause, Play, Trash2 } from 'lucide-react';
 import type {
   CanonicalTrack,
   Playlist,
   ProviderId,
+  SourceVariant,
   TrackVersionTag,
 } from '@m3/shared';
 import { usePlayer } from '../contexts/PlayerContext';
-import { formatDuration } from '../lib/api';
 import { CoverArt } from './CoverArt';
-import { ProviderDots } from './ProviderBadge';
+import { ExpandableTrackRow } from './ExpandableTrackRow';
 
 export const VERSION_LABELS: Record<TrackVersionTag, string> = {
   live: 'Live',
@@ -69,8 +69,11 @@ export function HighlightText({
 export interface TrackTableRow {
   key: string;
   track: CanonicalTrack;
+  rank?: number;
+  variant?: SourceVariant;
   preferredProvider?: ProviderId;
   metaText?: string;
+  detailText?: string;
   removeAction?: {
     title: string;
     onRemove: () => void;
@@ -84,6 +87,7 @@ export function TrackTable({
   highlightQuery,
   savedIds,
   playlists,
+  metaColumnLabel,
   onInspectTrack,
   onToggleSave,
   onAddToPlaylist,
@@ -101,7 +105,7 @@ export function TrackTable({
   onAddToPlaylist?: (playlistId: string, track: CanonicalTrack) => void;
   queueTracks?: CanonicalTrack[];
 }) {
-  const { activeTrack, isPlaying, playTrack, togglePlay, playNextTrack } =
+  const { activeTrack, activeVariant, isPlaying, playTrack, togglePlay, playNextTrack } =
     usePlayer();
   const [playlistMenuKey, setPlaylistMenuKey] = useState<string | null>(null);
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -120,27 +124,38 @@ export function TrackTable({
   }, [playlistMenuKey]);
 
   return (
-    <div className="w-full space-y-0.5">
+    <div className="w-full divide-y divide-[var(--border-strong)]">
       {rows.map((row) => {
-        const { track } = row;
+        const { track, variant } = row;
+        const display = variant ?? track;
+        const preferredProvider = variant?.provider ?? row.preferredProvider;
         const isSelected = selectedTrackId === track.canonicalId;
         const isFocused = focusedTrackId === track.canonicalId;
-        const isCurrent = activeTrack?.canonicalId === track.canonicalId;
+        const isCurrent =
+          activeTrack?.canonicalId === track.canonicalId &&
+          (!variant ||
+            (activeVariant?.provider === variant.provider &&
+              activeVariant.providerTrackId === variant.providerTrackId));
         const isSaved = savedIds.has(track.canonicalId);
 
         return (
-          <div
+          <ExpandableTrackRow
             key={row.key}
+            track={track}
+            variant={variant}
+            preferredProvider={preferredProvider}
+            metaLabel={metaColumnLabel}
+            metaText={row.detailText ?? row.metaText}
             ref={(el) => {
               if (el) rowRefs.current.set(track.canonicalId, el);
               else rowRefs.current.delete(track.canonicalId);
             }}
             onClick={() => onInspectTrack(track)}
             onDoubleClick={() => {
-              playTrack(track, row.preferredProvider, queueTracks);
+              playTrack(track, preferredProvider, queueTracks);
               onInspectTrack(track);
             }}
-            className={`group h-[56px] px-3 rounded-2xl flex items-center gap-3.5 cursor-pointer transition-colors ${
+            className={`group min-h-14 flex-wrap px-1 @min-[420px]:px-2 py-2 rounded-xl flex items-center gap-1.5 @min-[420px]:gap-3 cursor-pointer transition-colors ${
               isFocused
                 ? 'ring-1 ring-[var(--primary)]/55 bg-[var(--sidebar-row-hover)]'
                 : isSelected && !isCurrent
@@ -148,29 +163,35 @@ export function TrackTable({
                   : 'hover:bg-[var(--sidebar-row-hover)]'
             }`}
           >
+            {row.rank != null && (
+              <span className="w-5 shrink-0 text-center font-mono text-xs tabular-nums text-[var(--muted-foreground)]">
+                {row.rank}
+              </span>
+            )}
             {/* Cover + Hover Play / Equalizer Overlay */}
-            <div className="relative w-10 h-10 shrink-0">
+            <div className="relative size-10 @min-[420px]:group-data-[expanded=true]:size-14 shrink-0">
               <CoverArt
-                src={track.coverUrl}
-                alt={track.title}
-                className="w-10 h-10 rounded-xl"
+                src={display.coverUrl || track.coverUrl}
+                alt={display.title}
+                className="size-full rounded-xl"
                 iconSize={16}
               />
               <button
                 type="button"
+                aria-label={isCurrent && isPlaying ? tr('暂停') : tr('播放')}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (isCurrent) {
                     togglePlay();
                   } else {
-                    playTrack(track, row.preferredProvider, queueTracks);
+                    playTrack(track, preferredProvider, queueTracks);
                     onInspectTrack(track);
                   }
                 }}
                 className={`absolute inset-0 rounded-xl flex items-center justify-center text-white transition-opacity cursor-pointer ${
                   isCurrent && isPlaying
                     ? 'opacity-100 bg-black/45 group-hover:bg-black/55'
-                    : 'opacity-0 group-hover:opacity-100 bg-black/55'
+                    : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 bg-black/55'
                 }`}
               >
                 {isCurrent && isPlaying ? (
@@ -194,46 +215,57 @@ export function TrackTable({
 
             {/* Title + Artist/Album */}
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0 group-data-[expanded=true]:flex-wrap">
                 <div
-                  className={`text-[13.5px] font-medium truncate leading-snug ${
+                  className={`text-[13.5px] group-data-[expanded=true]:text-[15px] font-medium m3-track-text leading-snug ${
                     isCurrent
                       ? 'text-[var(--primary)]'
                       : 'text-[var(--foreground)]'
                   }`}
                 >
-                  <HighlightText text={track.title} query={highlightQuery} />
+                  <HighlightText text={display.title} query={highlightQuery} />
                 </div>
-                {track.versionTag && (
-                  <span className="shrink-0 px-1.5 py-[1px] rounded bg-[var(--accent)] border border-[var(--border)] text-[9.5px] font-mono text-[var(--muted-foreground)] leading-tight">
-                    {tr(VERSION_LABELS[track.versionTag])}
+                {display.versionTag && (
+                  <span className="@max-[360px]:group-data-[expanded=false]:hidden shrink-0 px-1.5 py-[1px] rounded bg-[var(--accent)] border border-[var(--border)] text-[9.5px] font-mono text-[var(--muted-foreground)] leading-tight">
+                    {tr(VERSION_LABELS[display.versionTag])}
                   </span>
                 )}
               </div>
-              <div className="text-[12px] text-[var(--muted-foreground)] truncate leading-snug mt-0.5">
+              <div className="text-[12px] text-[var(--muted-foreground)] m3-track-text leading-snug mt-0.5">
                 <HighlightText
-                  text={track.artists.join(' / ')}
+                  text={display.artists.join(' / ')}
                   query={highlightQuery}
                 />
-                {track.album ? ` · ${track.album}` : ''}
+                {display.album && (
+                  <span className="group-data-[expanded=true]:hidden"> · {display.album}</span>
+                )}
               </div>
             </div>
 
-            {/* Right: Dots, Optional Meta, Duration, Hover Actions */}
-            <div className="flex items-center gap-3 shrink-0">
-              <ProviderDots sources={track.sources} max={4} />
-
-              {row.metaText && (
-                <span className="hidden sm:inline text-[11px] font-mono text-[var(--muted-foreground)] max-w-[120px] truncate">
-                  {row.metaText}
-                </span>
-              )}
-
-              <span className="w-11 text-right font-mono text-[11.5px] text-[var(--muted-foreground)]">
-                {formatDuration(track.durationMs)}
+            {row.metaText && (
+              <span className="hidden @min-[620px]:inline group-data-[expanded=true]:hidden text-[11px] font-mono text-[var(--muted-foreground)] max-w-[120px] truncate">
+                {row.metaText}
               </span>
+            )}
 
-              <div className="flex items-center gap-1">
+            {variant ? (
+              variant.externalUrl && (
+                <a
+                  href={variant.externalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={tr('外部打开')}
+                  onClick={(e) => e.stopPropagation()}
+                  className="p-1.5 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-opacity"
+                >
+                  <ExternalLink size={12} />
+                </a>
+              )
+            ) : (
+              <div
+                className="m3-track-actions flex items-center gap-1"
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
                 <button
                   type="button"
                   onClick={(e) => {
@@ -244,7 +276,7 @@ export function TrackTable({
                   className={`p-1.5 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] transition-opacity cursor-pointer ${
                     isSelected
                       ? 'opacity-100'
-                      : 'opacity-0 group-hover:opacity-100'
+                      : 'm3-track-action'
                   }`}
                 >
                   <ListEnd size={13} />
@@ -258,11 +290,11 @@ export function TrackTable({
                       onToggleSave(track);
                     }}
                     title={isSaved ? tr('取消收藏') : tr('收藏')}
-                    className={`p-1.5 rounded-md transition-opacity cursor-pointer ${
+                    className={`m3-track-favorite p-1.5 rounded-md transition-opacity cursor-pointer ${
                       isSaved
                         ? 'opacity-100 text-[var(--primary)]'
-                        : 'opacity-0 group-hover:opacity-100 text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]'
-                    } ${isSelected ? 'opacity-100' : ''}`}
+                        : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]'
+                    } ${isSelected || isSaved ? '' : 'm3-track-action'}`}
                   >
                     <Heart
                       size={13}
@@ -288,7 +320,7 @@ export function TrackTable({
                       className={`p-1.5 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] transition-opacity cursor-pointer ${
                         isSelected || playlistMenuKey === row.key
                           ? 'opacity-100'
-                          : 'opacity-0 group-hover:opacity-100'
+                          : 'm3-track-action'
                       }`}
                     >
                       <ListPlus size={13} />
@@ -334,15 +366,15 @@ export function TrackTable({
                     className={`p-1.5 rounded-md text-[var(--muted-foreground)] hover:text-rose-400 hover:bg-[var(--accent)] transition-opacity cursor-pointer ${
                       isSelected
                         ? 'opacity-100'
-                        : 'opacity-0 group-hover:opacity-100'
+                        : 'm3-track-action'
                     }`}
                   >
                     <Trash2 size={13} />
                   </button>
                 )}
               </div>
-            </div>
-          </div>
+            )}
+          </ExpandableTrackRow>
         );
       })}
     </div>

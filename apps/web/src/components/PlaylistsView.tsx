@@ -90,6 +90,7 @@ export function PlaylistsView({
 
   // Cloud playlist state
   const detailRequest = useRef(0);
+  const loadedCloud = useRef<CloudPlaylistSummary | null>(null);
   const [cloudTracks, setCloudTracks] = useState<CanonicalTrack[]>([]);
   const [cloudPage, setCloudPage] = useState(1);
   const [cloudHasMore, setCloudHasMore] = useState(false);
@@ -126,11 +127,14 @@ export function PlaylistsView({
       const request = ++detailRequest.current;
       if (opts.reset) {
         setCloudTracksLoadingMore(false);
-        setCloudTracks([]);
-        setCloudPage(1);
-        setCloudHasMore(false);
-        setCloudNextCursor(undefined);
-        setCloudTotalCount(summary.trackCount);
+        if (loadedCloud.current !== summary) {
+          loadedCloud.current = null;
+          setCloudTracks([]);
+          setCloudPage(1);
+          setCloudHasMore(false);
+          setCloudNextCursor(undefined);
+          setCloudTotalCount(summary.trackCount);
+        }
         setCloudTracksError(null);
         setCloudTracksLoading(true);
       } else {
@@ -159,6 +163,7 @@ export function PlaylistsView({
         }
 
         if (opts.reset) {
+          loadedCloud.current = summary;
           setCloudTracks(res.tracks);
         } else {
           setCloudTracks((prev) => {
@@ -189,7 +194,12 @@ export function PlaylistsView({
 
   useLayoutEffect(() => {
     if (!selectedCloud) return;
-    void loadCloudDetail(selectedCloud, { reset: true });
+    if (loadedCloud.current !== selectedCloud) {
+      void loadCloudDetail(selectedCloud, { reset: true });
+    } else {
+      setCloudTracksLoading(false);
+      setCloudTracksLoadingMore(false);
+    }
     return () => {
       // Ignore late pages from a playlist the user has already left.
       detailRequest.current++;
@@ -443,20 +453,18 @@ export function PlaylistsView({
                 </div>
 
                 {localRows.length === 0 ? (
-                  <div className="m3-hark-panel rounded-[24px] flex flex-col items-center justify-center text-xs text-[var(--muted-foreground)] py-20">
+                  <div className="flex flex-col items-center justify-center text-xs text-[var(--muted-foreground)] py-20">
                     {tr('空歌单')}
                   </div>
                 ) : (
-                  <div className="m3-hark-panel rounded-[24px] p-2">
-                    <TrackTable
-                      rows={localRows}
-                      selectedTrackId={selectedTrackId}
-                      savedIds={savedIds}
-                      onInspectTrack={onInspectTrack}
-                      onToggleSave={onToggleSave}
-                      queueTracks={localRows.map((r) => r.track)}
-                    />
-                  </div>
+                  <TrackTable
+                    rows={localRows}
+                    selectedTrackId={selectedTrackId}
+                    savedIds={savedIds}
+                    onInspectTrack={onInspectTrack}
+                    onToggleSave={onToggleSave}
+                    queueTracks={localRows.map((r) => r.track)}
+                  />
                 )}
               </div>
             )
@@ -574,23 +582,21 @@ export function PlaylistsView({
                   <span>{tr('加载中...')}</span>
                 </div>
               ) : cloudRows.length === 0 ? (
-                <div className="m3-hark-panel rounded-[24px] text-center py-20 text-xs text-[var(--muted-foreground)]">
+                <div className="text-center py-20 text-xs text-[var(--muted-foreground)]">
                   {tr('空歌单')}
                 </div>
               ) : (
                 <>
-                  <div className="m3-hark-panel rounded-[24px] p-2">
-                    <TrackTable
-                      rows={cloudRows}
-                      selectedTrackId={selectedTrackId}
-                      savedIds={savedIds}
-                      playlists={playlists}
-                      onInspectTrack={onInspectTrack}
-                      onToggleSave={onToggleSave}
-                      onAddToPlaylist={(pid, t) => void onAddToPlaylist(pid, t)}
-                      queueTracks={cloudTracks}
-                    />
-                  </div>
+                  <TrackTable
+                    rows={cloudRows}
+                    selectedTrackId={selectedTrackId}
+                    savedIds={savedIds}
+                    playlists={playlists}
+                    onInspectTrack={onInspectTrack}
+                    onToggleSave={onToggleSave}
+                    onAddToPlaylist={(pid, t) => void onAddToPlaylist(pid, t)}
+                    queueTracks={cloudTracks}
+                  />
 
                   {cloudHasMore && (
                     <div className="pt-4 pb-2 flex items-center justify-end">

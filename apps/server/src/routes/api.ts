@@ -4,6 +4,8 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { installSkill, musicSkills, removeSkill } from '../core/skill_store.js';
 import { streamSSE } from 'hono/streaming';
 import { parseFile } from 'music-metadata';
 import { z } from 'zod';
@@ -29,6 +31,7 @@ import {
   searchEntities,
 } from '../core/search_extras.js';
 import { buildTrackDossier } from '../core/dossier.js';
+import { getQQPersonalTracks } from '../core/qq_personal.js';
 import { resolveFallbackSources } from '../core/fallback.js';
 import { getRadioFeed, listAvailableRadioSources } from '../core/radio.js';
 import { getSkyWeatherSnapshot } from '../core/sky_weather.js';
@@ -823,6 +826,22 @@ export function createApiRouter(
   });
 
   // --- Recommendations ---
+  api.get('/recommendations/qqmusic/:kind', async (c) => {
+    const kind = c.req.param('kind');
+    if (kind !== 'daily' && kind !== 'radio') {
+      return c.json({ error: 'Unknown QQ Music feed' }, 400);
+    }
+    c.header('Cache-Control', 'private, no-store');
+    try {
+      const tracks = await getQQPersonalTracks(registry, kind, {
+        refresh: c.req.query('refresh') === '1',
+      });
+      return c.json({ tracks });
+    } catch (error) {
+      return c.json({ error: error instanceof Error ? error.message : 'QQ Music unavailable' }, 502);
+    }
+  });
+
   api.get('/recommendations', async (c) => {
     const rawProviders = c.req.query('providers');
     const providers = rawProviders
@@ -1629,6 +1648,18 @@ export function createApiRouter(
   });
 
   // --- AI Music Chat ---
+  api.get('/ai/skills', (c) => c.json(musicSkills(db)));
+  api.post('/ai/skills', bodyLimit({ maxSize: 65536 }), async (c) => {
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.markdown !== 'string') return c.json({ error: 'Missing SKILL.md' }, 400);
+    try {
+      return c.json(installSkill(db, body.markdown), 201);
+    } catch (error) {
+      return c.json({ error: error instanceof Error ? error.message : 'Invalid SKILL.md' }, 400);
+    }
+  });
+  api.delete('/ai/skills/:name', (c) => c.json(removeSkill(db, c.req.param('name'))));
+
   api.get('/ai/config', (c) => {
     return c.json(getPublicAiChatConfig(db));
   });
@@ -1715,7 +1746,7 @@ export function createApiRouter(
     };
 
     try {
-      const res = await runAiMusicChat(registry, db, reqPayload);
+      const res = await runAiMusicChat(registry, db, reqPayload, { signal: c.req.raw.signal });
       return c.json(res);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

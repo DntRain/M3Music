@@ -554,3 +554,112 @@ test('DeepSeek requests JSON for music chat and plain text for the connection ch
   assert.equal(chat.reply, '你好');
   assert.equal(chat.intent, 'chat');
 });
+
+function completion(content: string | null, finish_reason = 'stop') {
+  return Response.json({ choices: [{ finish_reason, message: { content } }] });
+}
+
+test('DeepSeek retries blank JSON mode once with the same conversation and deadline, then accepts prose', async (t) => {
+  const db = new M3Database(':memory:');
+  t.after(() => db.close());
+  saveAiChatConfig(db, { apiKey: 'test-key' });
+  const registry = new ProviderRegistry(db);
+  const calls: RequestInit[] = [];
+  const chat = await runAiMusicChat(registry, db, {
+    message: '你还在吗',
+    history: [{ role: 'user', text: '你好' }, { role: 'assistant', text: '你好呀' }],
+  }, {
+    fetchImpl: async (url, init) => {
+      assert.equal(String(url), 'https://api.deepseek.com/chat/completions');
+      calls.push(init!);
+      return calls.length === 1 ? completion(' \n\t  ') : completion('我在。');
+    },
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].signal, calls[1].signal);
+  const { response_format, ...original } = JSON.parse(String(calls[0].body));
+  assert.deepEqual(response_format, { type: 'json_object' });
+  assert.equal(original.messages.length, 4);
+  assert.deepEqual(JSON.parse(String(calls[1].body)), original);
+  assert.equal(chat.reply, '我在。');
+  assert.equal(chat.intent, 'chat');
+  assert.equal(chat.action, undefined);
+});
+
+test('DeepSeek discards empty plans before resolving playback and uses only the recovered action', async (t) => {
+  const db = new M3Database(':memory:');
+  t.after(() => db.close());
+  saveAiChatConfig(db, { apiKey: 'test-key', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-v4-pro' });
+  const stub = makeSearchStubProvider();
+  assert.ok(stub.search);
+  const search = t.mock.fn(stub.search);
+  stub.search = search;
+  const registry = {
+    getAllProviders: () => [stub],
+    getProvider: () => stub,
+    getResolvedState: () => ({ enabled: true, configured: true, config: {} }),
+  } as unknown as ProviderRegistry;
+  let calls = 0;
+  const result = await runAiMusicChat(registry, db, { message: '播放 Fresh Alternative' }, {
+    fetchImpl: async () => completion(JSON.stringify(++calls === 1
+      ? { reply: '   ', intent: 'play_now', queries: ['unwanted'] }
+      : { reply: '好的。', intent: 'play_now', queries: ['Fresh Alternative'] })),
+  });
+  assert.equal(calls, 2);
+  assert.equal(search.mock.callCount(), 1);
+  assert.equal(search.mock.calls[0].arguments[0], 'Fresh Alternative');
+  assert.equal(result.reply, '好的。');
+  assert.deepEqual(result.action, { type: 'play_now', autoExecute: true });
+});
+
+test('DeepSeek stops after one retry for empty responses and never displays reasoning as an answer', async (t) => {
+  const db = new M3Database(':memory:');
+  t.after(() => db.close());
+  saveAiChatConfig(db, { apiKey: 'test-key' });
+  const registry = new ProviderRegistry(db);
+  for (const respond of [
+    () => completion(null),
+    () => completion('{}'),
+    () => completion('{"reply":"cut off', 'length'),
+    () => new Response(''),
+    () => Response.json({ choices: [] }),
+    () => Response.json({ choices: [{ message: { reasoning_content: 'hidden' } }] }),
+  ]) {
+    let calls = 0;
+    await assert.rejects(runAiMusicChat(registry, db, { message: '你好' }, {
+      fetchImpl: async () => { calls++; return respond(); },
+    }), /^Error: DeepSeek 自动重试后仍未返回有效回复，请稍后重试。$/);
+    assert.equal(calls, 2);
+  }
+});
+
+test('DeepSeek does not retry filtered, failed, canceled, or connection-test requests', async (t) => {
+  const db = new M3Database(':memory:');
+  t.after(() => db.close());
+  saveAiChatConfig(db, { apiKey: 'test-key' });
+  const registry = new ProviderRegistry(db);
+  const controller = new AbortController();
+  for (const respond of [
+    () => completion(null, 'content_filter'),
+    () => Response.json({ error: { message: 'upstream error' } }),
+    () => new Response('test-key', { status: 401 }),
+    () => new Response('', { status: 429 }),
+    () => { controller.abort(); return completion(''); },
+  ]) {
+    let calls = 0;
+    await assert.rejects(runAiMusicChat(registry, db, { message: '你好' }, {
+      signal: controller.signal,
+      fetchImpl: async () => { calls++; return respond(); },
+    }), (e: Error) => !e.message.includes('test-key'));
+    assert.equal(calls, 1);
+  }
+
+  let calls = 0;
+  const fetchImpl = async () => { calls++; return completion(''); };
+  const check = await testAiChatConnection(db, { fetchImpl });
+  assert.equal(check.ok, false);
+  assert.equal(calls, 1);
+  saveAiChatConfig(db, { baseUrl: 'https://custom.example/v1', model: 'deepseek-flash', apiKey: 'other' });
+  await assert.rejects(runAiMusicChat(registry, db, { message: '你好' }, { fetchImpl }), /空响应/);
+  assert.equal(calls, 2);
+});

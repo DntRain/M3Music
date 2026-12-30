@@ -1,5 +1,5 @@
 import { getLanguage, tr, trackCount } from '../lib/i18n';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,7 +8,6 @@ import {
   Copy,
   Disc,
   Disc3,
-  ExternalLink,
   FolderHeart,
   FolderPlus,
   Headphones,
@@ -45,7 +44,6 @@ import {
   type SearchEntityResponse,
   type SearchEntityTracksResponse,
   type SearchEntityType,
-  type SourceVariant,
   type UnifiedSearchResponse,
 } from '@m3/shared';
 import { usePlayer } from '../contexts/PlayerContext';
@@ -223,8 +221,7 @@ function ChatMusicPanel({
     tracks: CanonicalTrack[],
   ) => Promise<void>;
 }) {
-  const { activeTrack, isPlaying, playTrack, togglePlay, enqueueTrack, playNextTrack } =
-    usePlayer();
+  const { playTrack, enqueueTrack } = usePlayer();
   const [queuedAll, setQueuedAll] = useState(false);
   const [savingPlaylist, setSavingPlaylist] = useState(false);
 
@@ -257,8 +254,8 @@ function ChatMusicPanel({
   };
 
   return (
-    <div className="m3-hark-panel rounded-[24px] overflow-hidden">
-      <div className="relative px-4.5 py-3.5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 overflow-hidden">
+    <div className="min-w-0">
+      <div className="relative rounded-xl px-2 py-3.5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 overflow-hidden">
         {leadBackdropUrl && (
           <img
             src={leadBackdropUrl}
@@ -318,120 +315,17 @@ function ChatMusicPanel({
         </div>
       </div>
 
-      <div className="p-1.5 space-y-0.5">
-        {tracks.map((track) => {
-          const isCurrent = activeTrack?.canonicalId === track.canonicalId;
-          const isSelected = selectedTrackId === track.canonicalId;
-          const isSaved = savedIds.has(track.canonicalId);
-
-          return (
-            <div
-              key={`${message.id}_${track.canonicalId}`}
-              onClick={() => onInspectTrack(track)}
-              onDoubleClick={() => {
-                playTrack(track, undefined, tracks);
-                onInspectTrack(track);
-              }}
-              className={`group h-[50px] px-2.5 rounded-xl flex items-center gap-3 cursor-pointer transition-colors ${
-                isSelected && !isCurrent
-                  ? 'm3-row-selected'
-                  : 'hover:bg-[var(--sidebar-row-hover)]'
-              }`}
-            >
-              <div className="relative w-9 h-9 shrink-0">
-                <CoverArt
-                  src={track.coverUrl}
-                  alt={track.title}
-                  className="w-9 h-9 rounded-md"
-                  iconSize={15}
-                />
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (isCurrent) {
-                      togglePlay();
-                    } else {
-                      playTrack(track, undefined, tracks);
-                      onInspectTrack(track);
-                    }
-                  }}
-                  className={`absolute inset-0 rounded-md flex items-center justify-center text-white transition-opacity cursor-pointer ${
-                    isCurrent && isPlaying
-                      ? 'opacity-100 bg-black/45 group-hover:bg-black/55'
-                      : 'opacity-0 group-hover:opacity-100 bg-black/55'
-                  }`}
-                >
-                  {isCurrent && isPlaying ? (
-                    <>
-                      <span className="m3-eq group-hover:hidden" aria-hidden="true">
-                        <span />
-                        <span />
-                        <span />
-                      </span>
-                      <Pause
-                        size={13}
-                        fill="currentColor"
-                        className="hidden group-hover:block"
-                      />
-                    </>
-                  ) : (
-                    <Play size={13} fill="currentColor" className="ml-0.5" />
-                  )}
-                </button>
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div
-                  className={`text-[13px] font-medium truncate leading-snug ${
-                    isCurrent
-                      ? 'text-[var(--primary)]'
-                      : 'text-[var(--foreground)]'
-                  }`}
-                >
-                  {track.title}
-                </div>
-                <div className="text-[11.5px] text-[var(--muted-foreground)] truncate leading-snug mt-0.5">
-                  {track.artists.join(' / ')}
-                  {track.album ? ` · ${track.album}` : ''}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="font-mono text-[11px] text-[var(--muted-foreground)] mr-1">
-                  {formatDuration(track.durationMs)}
-                </span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    playNextTrack(track);
-                  }}
-                  title={tr('下一首播放')}
-                  className="p-1.5 rounded-md opacity-0 group-hover:opacity-100 text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer transition-opacity"
-                >
-                  <ListEnd size={13} />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleSave(track);
-                  }}
-                  title={isSaved ? tr('取消收藏') : tr('收藏')}
-                  className={`p-1.5 rounded-md cursor-pointer transition-opacity ${
-                    isSaved
-                      ? 'opacity-100 text-[var(--primary)]'
-                      : 'opacity-0 group-hover:opacity-100 text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]'
-                  }`}
-                >
-                  <Heart size={13} fill={isSaved ? 'currentColor' : 'none'} />
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      <TrackTable
+        rows={tracks.map((track, index) => ({
+          key: `${message.id}_${track.canonicalId}_${index}`,
+          track,
+        }))}
+        selectedTrackId={selectedTrackId}
+        savedIds={savedIds}
+        onInspectTrack={onInspectTrack}
+        onToggleSave={onToggleSave}
+        queueTracks={tracks}
+      />
     </div>
   );
 }
@@ -557,7 +451,6 @@ export function SearchWorkspace({
 }) {
   const {
     activeTrack,
-    activeVariant,
     isPlaying,
     playTrack,
     togglePlay,
@@ -735,16 +628,55 @@ export function SearchWorkspace({
     return () => window.clearInterval(timer);
   }, [chatLoading]);
 
+  const chatErrorBanner = chatError && (
+    <div role="alert" className="px-4 py-3 rounded-[22px] border border-rose-500/30 bg-rose-500/12 backdrop-blur-md flex items-center justify-between gap-3 text-rose-400 text-xs">
+      <span>{tr(chatError)}</span>
+      {!chatLoading && onRetryLastChat && chatMessages.at(-1)?.role === 'user' && (
+        <button
+          type="button"
+          onClick={onRetryLastChat}
+          className="ml-auto h-7 px-3 rounded-full m3-hark-action-btn inline-flex items-center gap-1 text-xs shrink-0 cursor-pointer"
+        >
+          <RotateCcw size={12} />
+          {tr('重试')}
+        </button>
+      )}
+      {(chatError.includes('Settings') || chatError.includes('API') || chatError.includes('配置')) && (
+        <button
+          type="button"
+          onClick={onOpenAiSettings}
+          className="h-7 px-3 rounded-full m3-hark-cta text-[11px] font-medium shrink-0 cursor-pointer"
+        >
+          {tr('去配置')}
+        </button>
+      )}
+    </div>
+  );
   const showChatWelcome = sessionMode === 'chat' && chatMessages.length === 0 && !chatLoading;
   const chatShell = compactMode ? 'm3-hark-stream-shell' : 'm3-chat-column';
-  useEffect(() => {
+  const previousMessage = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
     const viewport = chatScrollRef.current;
-    if (sessionMode !== 'chat' || !viewport) return;
+    if (sessionMode !== 'chat' || !viewport) {
+      previousMessage.current = undefined;
+      return;
+    }
+    const previous = previousMessage.current;
+    const continuing = previous && chatMessages.some((msg) => msg.id === previous);
+    const animate = continuing && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    previousMessage.current = chatMessages.at(-1)?.id;
+    if (animate && previous !== previousMessage.current) {
+      const rows = viewport.querySelectorAll('[data-chat-ts]');
+      rows[rows.length - 1]?.animate(
+        [{ opacity: 0.6, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 180, easing: 'ease-out' },
+      );
+    }
     viewport.scrollTo({
       top: showChatWelcome ? 0 : viewport.scrollHeight,
-      behavior: showChatWelcome ? 'instant' : 'smooth',
+      behavior: animate ? 'smooth' : 'instant',
     });
-  }, [sessionMode, showChatWelcome, chatMessages.length, chatLoading]);
+  }, [sessionMode, showChatWelcome, chatMessages, chatLoading]);
 
   // Keep the last message in view as the composer grows, unless the reader scrolled up.
   useEffect(() => {
@@ -864,15 +796,19 @@ export function SearchWorkspace({
     }));
   }, [tableTracks, activeProviderFilter]);
 
-  const flatRows: Array<{ track: CanonicalTrack; variant: SourceVariant }> =
+  const flatRows: TrackTableRow[] =
     useMemo(() => {
-      const out: Array<{ track: CanonicalTrack; variant: SourceVariant }> = [];
+      const out: TrackTableRow[] = [];
       for (const track of visibleTracks) {
         for (const variant of track.sources) {
           if (activeProviderFilter && variant.provider !== activeProviderFilter) {
             continue;
           }
-          out.push({ track, variant });
+          out.push({
+            key: `${variant.provider}_${variant.providerTrackId}`,
+            track,
+            variant,
+          });
         }
       }
       return out;
@@ -1099,7 +1035,7 @@ export function SearchWorkspace({
               ref={searchEmptyRef}
               className="relative z-10 flex-1 overflow-y-auto m3-no-scrollbar flex flex-col items-center justify-center-safe py-8"
             >
-              <div className="m3-hark-stream-shell space-y-4 m3-stage-enter">
+              <div className="m3-hark-stream-shell space-y-4">
                 <ProSearchConsole
                   mode="hero"
                   fields={proFields}
@@ -1765,159 +1701,31 @@ export function SearchWorkspace({
 
                       {(viewMode === 'canonical' || !isMultiSource) &&
                         tableTracks.length > 0 && (
-                          <div className="m3-hark-panel rounded-[24px] p-2">
-                            <TrackTable
-                              rows={canonicalRows}
-                              selectedTrackId={selectedTrackId}
-                              focusedTrackId={focusedTrackId}
-                              highlightQuery={result.query}
-                              savedIds={savedIds}
-                              playlists={playlists}
-                              onInspectTrack={onInspectTrack}
-                              onToggleSave={onToggleSave}
-                              onAddToPlaylist={onAddToPlaylist}
-                              queueTracks={visibleTracks}
-                            />
-                          </div>
+                          <TrackTable
+                            rows={canonicalRows}
+                            selectedTrackId={selectedTrackId}
+                            focusedTrackId={focusedTrackId}
+                            highlightQuery={result.query}
+                            savedIds={savedIds}
+                            playlists={playlists}
+                            onInspectTrack={onInspectTrack}
+                            onToggleSave={onToggleSave}
+                            onAddToPlaylist={onAddToPlaylist}
+                            queueTracks={visibleTracks}
+                          />
                         )}
 
                       {viewMode === 'flat' &&
                         isMultiSource &&
                         flatRows.length > 0 && (
-                          <div className="m3-hark-panel rounded-[24px] p-2 space-y-0.5">
-                            {flatRows.map(({ track, variant }) => {
-                              const isCur =
-                                activeTrack?.canonicalId === track.canonicalId &&
-                                activeVariant?.provider === variant.provider &&
-                                activeVariant?.providerTrackId ===
-                                  variant.providerTrackId;
-
-                              return (
-                                <div
-                                  key={`${variant.provider}_${variant.providerTrackId}`}
-                                  onClick={() => onInspectTrack(track)}
-                                  onDoubleClick={() => {
-                                    playTrack(
-                                      track,
-                                      variant.provider,
-                                      visibleTracks,
-                                    );
-                                    onInspectTrack(track);
-                                  }}
-                                  className={`group h-[54px] px-3 rounded-lg flex items-center gap-3.5 cursor-pointer transition-colors ${
-                                    selectedTrackId === track.canonicalId &&
-                                    !isCur
-                                      ? 'm3-row-selected'
-                                      : 'hover:bg-[var(--sidebar-row-hover)]'
-                                  }`}
-                                >
-                                  <div className="relative w-10 h-10 shrink-0">
-                                    <CoverArt
-                                      src={variant.coverUrl || track.coverUrl}
-                                      alt={variant.title}
-                                      className="w-10 h-10 rounded-md"
-                                      iconSize={16}
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (isCur) {
-                                          togglePlay();
-                                        } else {
-                                          playTrack(
-                                            track,
-                                            variant.provider,
-                                            visibleTracks,
-                                          );
-                                          onInspectTrack(track);
-                                        }
-                                      }}
-                                      className={`absolute inset-0 rounded-md flex items-center justify-center text-white transition-opacity cursor-pointer ${
-                                        isCur && isPlaying
-                                          ? 'opacity-100 bg-black/45 group-hover:bg-black/55'
-                                          : 'opacity-0 group-hover:opacity-100 bg-black/55'
-                                      }`}
-                                    >
-                                      {isCur && isPlaying ? (
-                                        <>
-                                          <span
-                                            className="m3-eq group-hover:hidden"
-                                            aria-hidden="true"
-                                          >
-                                            <span />
-                                            <span />
-                                            <span />
-                                          </span>
-                                          <Pause
-                                            size={14}
-                                            fill="currentColor"
-                                            className="hidden group-hover:block"
-                                          />
-                                        </>
-                                      ) : (
-                                        <Play
-                                          size={14}
-                                          fill="currentColor"
-                                          className="ml-0.5"
-                                        />
-                                      )}
-                                    </button>
-                                  </div>
-
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <div
-                                        className={`text-[13.5px] font-medium truncate leading-snug ${
-                                          isCur
-                                            ? 'text-[var(--primary)]'
-                                            : 'text-[var(--foreground)]'
-                                        }`}
-                                      >
-                                        <HighlightText
-                                          text={variant.title}
-                                          query={result.query}
-                                        />
-                                      </div>
-                                      {variant.versionTag && (
-                                        <span className="shrink-0 px-1.5 py-[1px] rounded bg-[var(--accent)] border border-[var(--border)] text-[9.5px] font-mono text-[var(--muted-foreground)] leading-tight">
-                                          {tr(VERSION_LABELS[variant.versionTag])}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div className="text-[12px] text-[var(--muted-foreground)] truncate leading-snug mt-0.5">
-                                      <HighlightText
-                                        text={variant.artists.join(' / ')}
-                                        query={result.query}
-                                      />
-                                      {variant.album ? ` · ${variant.album}` : ''}
-                                    </div>
-                                  </div>
-
-                                  <div className="flex items-center gap-3 shrink-0">
-                                    <ProviderBadge
-                                      provider={variant.provider}
-                                      compact
-                                    />
-                                    <span className="w-11 text-right font-mono text-[11.5px] text-[var(--muted-foreground)]">
-                                      {formatDuration(variant.durationMs)}
-                                    </span>
-                                    {variant.externalUrl && (
-                                      <a
-                                        href={variant.externalUrl}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="p-1.5 rounded-md opacity-0 group-hover:opacity-100 text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-opacity"
-                                      >
-                                        <ExternalLink size={12} />
-                                      </a>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
+                          <TrackTable
+                            rows={flatRows}
+                            selectedTrackId={selectedTrackId}
+                            highlightQuery={result.query}
+                            savedIds={savedIds}
+                            onInspectTrack={onInspectTrack}
+                            queueTracks={visibleTracks}
+                          />
                         )}
 
                       {/* Infinite Scroll Sentinel + Manual Fallback */}
@@ -2329,22 +2137,7 @@ export function SearchWorkspace({
           >
             {showChatWelcome ? (
               <div className={`${chatShell} ${focusCard ? 'm3-track-home' : ''} @container min-h-full flex flex-col justify-center ${compactMode ? 'gap-4 [@media(max-height:600px)]:gap-2.5' : 'gap-5 [@media(max-height:600px)]:gap-3'}`}>
-                {chatError && (
-                  <div className="px-4 py-3 rounded-[22px] border border-rose-500/30 bg-rose-500/12 backdrop-blur-md flex items-center justify-between gap-3 text-rose-400 text-xs">
-                    <span>{chatError}</span>
-                    {(chatError.includes('Settings') ||
-                      chatError.includes('API') ||
-                      chatError.includes('配置')) && (
-                      <button
-                        type="button"
-                        onClick={onOpenAiSettings}
-                        className="h-7 px-3 rounded-full m3-hark-cta text-[11px] font-medium shrink-0 cursor-pointer"
-                      >
-                        {tr('去配置')}
-                      </button>
-                    )}
-                  </div>
-                )}
+                {chatErrorBanner}
 
                 {focusCard && (
                   <TrackCard
@@ -2413,6 +2206,22 @@ export function SearchWorkspace({
                     </button>
                   ))}
                 </div>
+                {providers.some((p) => p.manifest.id === 'qqmusic' && p.enabled && p.account?.hasPersonalRecommendations) && (
+                  <div className="flex items-center justify-center flex-wrap gap-2">
+                    <ProviderIcon provider="qqmusic" size={18} />
+                    {[tr('QQ音乐每日推荐'), tr('QQ音乐猜你喜欢'), tr('QQ音乐本周听歌报告'),
+                      tr('QQ音乐 AI 歌单'), tr('分析我的QQ音乐听歌风格')].map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => onSendChat(prompt)}
+                        className="m3-hark-action-btn rounded-full px-3 h-8 text-xs cursor-pointer"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               <div className={`${chatShell} space-y-3 pt-2 pb-4`}>
@@ -2432,7 +2241,7 @@ export function SearchWorkspace({
                           </div>
                         )}
                         <div className="flex justify-end">
-                          <div className="m3-hark-bubble-max min-h-[48px] flex items-center whitespace-pre-wrap m3-hark-bubble-user m3-hark-msg-enter px-4 py-[13.5px] text-[15px] leading-[1.42]">
+                          <div className="m3-hark-bubble-max min-h-[48px] flex items-center whitespace-pre-wrap m3-hark-bubble-user px-4 py-[13.5px] text-[15px] leading-[1.42]">
                             {msg.text}
                           </div>
                         </div>
@@ -2454,7 +2263,16 @@ export function SearchWorkspace({
                         </div>
                       )}
 
-                      <div className="m3-hark-msg-enter pt-2 wrap-anywhere">
+                      {msg.skillsUsed?.length ? (
+                        <div className="flex gap-1.5 items-center flex-wrap text-[11px] text-[var(--muted-foreground)]">
+                          <Sparkles size={12} aria-hidden="true" />
+                          <span>{tr('已使用')}</span>
+                          {msg.skillsUsed.map(skill => (
+                            <span key={skill} className="px-2 py-1 bg-[var(--accent)] rounded-full">{tr(skill)}</span>
+                          ))}
+                        </div>
+                      ) : null}
+                      <div className="pt-2 wrap-anywhere">
                         <ChatMarkdown text={msg.text} />
                       </div>
 
@@ -2568,22 +2386,7 @@ export function SearchWorkspace({
                   </div>
                 )}
 
-                {chatError && (
-                  <div className="px-4 py-3 rounded-[22px] border border-rose-500/30 bg-rose-500/12 backdrop-blur-md flex items-center justify-between gap-3 text-rose-400 text-xs">
-                    <span>{chatError}</span>
-                    {(chatError.includes('Settings') ||
-                      chatError.includes('API') ||
-                      chatError.includes('配置')) && (
-                      <button
-                        type="button"
-                        onClick={onOpenAiSettings}
-                        className="h-7 px-3 rounded-full m3-hark-cta text-[11px] font-medium shrink-0 cursor-pointer"
-                      >
-                        {tr('去配置')}
-                      </button>
-                    )}
-                  </div>
-                )}
+                {chatErrorBanner}
               </div>
             )}
           </div>

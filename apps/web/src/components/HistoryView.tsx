@@ -41,9 +41,9 @@ export function HistoryView({
         key: String(entry.id),
         track: entry.track,
         preferredProvider: entry.provider,
-        metaText: new Date(entry.playedAt).toLocaleTimeString(language, {
-          hour: '2-digit',
-          minute: '2-digit',
+        detailText: new Date(entry.playedAt).toLocaleString(language, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
         }),
       })),
     [items, language],
@@ -116,18 +116,17 @@ export function HistoryView({
               <span>{tr('暂无记录')}</span>
             </div>
           ) : (
-            <div className="m3-hark-panel rounded-[24px] p-2">
-              <TrackTable
-                rows={rows}
-                selectedTrackId={selectedTrackId}
-                savedIds={savedIds}
-                playlists={playlists}
-                onInspectTrack={onInspectTrack}
-                onToggleSave={onToggleSave}
-                onAddToPlaylist={onAddToPlaylist}
-                queueTracks={items.map((x) => x.track)}
-              />
-            </div>
+            <TrackTable
+              rows={rows}
+              metaColumnLabel={tr('播放时间')}
+              selectedTrackId={selectedTrackId}
+              savedIds={savedIds}
+              playlists={playlists}
+              onInspectTrack={onInspectTrack}
+              onToggleSave={onToggleSave}
+              onAddToPlaylist={onAddToPlaylist}
+              queueTracks={items.map((x) => x.track)}
+            />
           )}
         </div>
       </div>

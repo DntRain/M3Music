@@ -5,6 +5,7 @@ import type {
   AiChatRequest,
   AiChatResponse,
   AiChatTestResult,
+  MusicSkill,
   CanonicalTrack,
   CloudPlaylistsResponse,
   CloudPlaylistTracksResponse,
@@ -16,6 +17,7 @@ import type {
   PlaylistItem,
   ProviderId,
   ProviderPublicState,
+  QQPersonalFeed,
   RadioFeedRequest,
   RadioFeedResponse,
   RadioSourceMeta,
@@ -519,6 +521,12 @@ export const api = {
     );
   },
 
+  getQQPersonalTracks: (kind: QQPersonalFeed, refresh: boolean, signal: AbortSignal) =>
+    apiFetch<{ tracks: CanonicalTrack[] }>(
+      `/api/recommendations/qqmusic/${kind}${refresh ? '?refresh=1' : ''}`,
+      { signal },
+    ),
+
   getRecommendations: (providers?: ProviderId[], refresh = false) => {
     const params = new URLSearchParams();
     if (providers && providers.length > 0) {
@@ -676,6 +684,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ action, player }),
     }),
+
+  listSkills: () => apiFetch<MusicSkill[]>('/api/ai/skills'),
+  installSkill: (markdown: string) =>
+    apiFetch<MusicSkill[]>('/api/ai/skills', { method: 'POST', body: JSON.stringify({ markdown }) }),
+  removeSkill: (name: string) =>
+    apiFetch<MusicSkill[]>('/api/ai/skills/' + encodeURIComponent(name), { method: 'DELETE' }),
 
   getAiConfig: () => apiFetch<AiChatConfigPublic>('/api/ai/config'),
 

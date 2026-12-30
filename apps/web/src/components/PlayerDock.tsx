@@ -25,6 +25,7 @@ import type { CanonicalTrack, PlayMode } from '@m3/shared';
 import { usePlayer, usePlayerTime } from '../contexts/PlayerContext';
 import { PROVIDER_UI_META, formatDuration, playbackBadgeLabel } from '../lib/api';
 import { useCoverPalette } from '../lib/palette';
+import { ExpandableTrackRow } from './ExpandableTrackRow';
 import { CoverArt } from './CoverArt';
 import { ProviderBadge } from './ProviderBadge';
 import { ProviderIcon } from './ProviderIcon';
@@ -324,15 +325,16 @@ export function PlayerDock({
               </button>
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto m3-no-scrollbar p-1.5 space-y-0.5">
+          <div className="flex-1 overflow-y-auto m3-no-scrollbar p-1.5 divide-y divide-[var(--border-strong)]">
             {queue.length === 0 ? (
               <div className="py-8 text-center text-[11px] text-[var(--muted-foreground)]">
                 {tr('队列为空')}
               </div>
             ) : (
               queue.map((t, idx) => (
-                <div
+                <ExpandableTrackRow
                   key={`${t.canonicalId}_${idx}`}
+                  track={t}
                   draggable
                   onDragStart={(e) => {
                     setDragIndex(idx);
@@ -384,7 +386,7 @@ export function PlayerDock({
                   </span>
                   <div className="min-w-0 flex-1">
                     <div
-                      className={`truncate ${
+                      className={`m3-track-text ${
                         idx === queueIndex
                           ? 'text-[var(--primary)]'
                           : 'text-[var(--foreground)]'
@@ -392,7 +394,7 @@ export function PlayerDock({
                     >
                       {t.title}
                     </div>
-                    <div className="truncate text-[10px] text-[var(--muted-foreground)]">
+                    <div className="m3-track-text text-[10px] text-[var(--muted-foreground)]">
                       {t.artists.join(' / ')}
                     </div>
                   </div>
@@ -407,7 +409,7 @@ export function PlayerDock({
                   >
                     <X size={11} />
                   </button>
-                </div>
+                </ExpandableTrackRow>
               ))
             )}
           </div>

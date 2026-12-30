@@ -233,6 +233,7 @@ export function listAvailableRadioSources(
     const state = registry.getResolvedState(p);
     if (!state.enabled || !state.configured) continue;
     const account = p.getAccountSummary?.(state.config);
+    if (p.manifest.id === 'qqmusic' && account?.hasPersonalRecommendations === false) continue;
     const loggedIn = Boolean(account?.loggedIn);
     active.push({
       id: p.manifest.id,
@@ -286,6 +287,12 @@ export async function getRadioFeed(
   } else if (effectiveMode === 'seed' && effectiveSeed) {
     seedLabel = `循迹 · ${effectiveSeed.title}${effectiveSeed.artists[0] ? ` - ${effectiveSeed.artists[0]}` : ''}`;
     effectiveStyle = undefined;
+  } else if (resolvedSourceId === 'qqmusic') {
+    // QQ personal radio uses its own listening profile, even with an empty local library.
+    effectiveMode = 'taste';
+    effectiveSeed = undefined;
+    effectiveStyle = undefined;
+    seedLabel = 'QQ音乐 · 猜你喜欢';
   } else {
     // Taste mode: derive seed from user's own saved tracks & listening history
     effectiveMode = 'taste';
@@ -336,6 +343,8 @@ export async function getRadioFeed(
       );
       if (res.nextCursor) {
         cursors[id] = res.nextCursor;
+      } else {
+        delete cursors[id];
       }
       rawItems = res.items;
       rawReason = res.reason;

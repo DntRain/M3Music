@@ -27,6 +27,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { MusicSkillSettings } from './MusicSkillSettings';
 import { AiSettings } from './AiSettings';
 import type {
   AiChatConfigPublic,
@@ -958,7 +959,11 @@ function ProviderSettingRow({
                   <input
                     type={field.type === 'password' ? 'password' : 'text'}
                     value={typeof val === 'string' ? val : ''}
-                    placeholder={field.placeholder && tr(field.placeholder)}
+                    placeholder={
+                      field.key === 'apiKey' && state.account?.hasPersonalRecommendations && !state.config.apiKey
+                        ? tr('已使用本机密钥')
+                        : field.placeholder && tr(field.placeholder)
+                    }
                     onChange={(e) =>
                       setDraft((prev) => ({
                         ...prev,
@@ -1205,7 +1210,8 @@ export function SettingsModal({
                       ] as ProviderId[]
                     ).map((pid) => {
                       const st = providers.find((p) => p.manifest.id === pid);
-                      const ready = st?.enabled && st.configured;
+                      const needsKey = pid === 'qqmusic' && st?.enabled && !st.account?.hasPersonalRecommendations;
+                      const ready = st?.enabled && st.configured && !needsKey;
                       const active = radioSource === pid;
                       const meta = PROVIDER_UI_META[pid];
                       return (
@@ -1215,9 +1221,9 @@ export function SettingsModal({
                           disabled={!ready}
                           onClick={() => onChangeRadioSource(pid)}
                           title={
-                            ready
-                              ? meta?.name ?? pid
-                              : tr('{0}（未启用或未配置）', meta?.name ?? pid)
+                            needsKey
+                              ? tr('尚未配置 QQ音乐个性化推荐密钥，请前往音源设置。')
+                              : ready ? meta?.name ?? pid : tr('{0}（未启用或未配置）', meta?.name ?? pid)
                           }
                           aria-label={meta?.name ?? pid}
                           className={`h-9 w-9 rounded-full flex items-center justify-center cursor-pointer transition-all disabled:opacity-30 disabled:cursor-not-allowed ${
@@ -1267,7 +1273,12 @@ export function SettingsModal({
               </div>
             )}
 
-            {tab === 'ai' && <AiSettings onUpdated={onAiConfigUpdated} />}
+            {tab === 'ai' && (
+              <div className="space-y-6">
+                <AiSettings onUpdated={onAiConfigUpdated} />
+                <MusicSkillSettings />
+              </div>
+            )}
 
             {tab === 'bridge' && (
               <div className="space-y-5">

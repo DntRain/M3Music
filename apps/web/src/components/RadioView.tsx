@@ -36,6 +36,7 @@ import {
   formatDuration,
   playbackBadgeLabel,
 } from '../lib/api';
+import { ExpandableTrackRow } from './ExpandableTrackRow';
 import { CoverArt } from './CoverArt';
 import { ProviderIcon } from './ProviderIcon';
 import { HarkTopModeSwitcher, type TopCapsuleMode } from './SidebarHubView';
@@ -189,7 +190,9 @@ export function RadioView({
   } = usePlayer();
 
   const [mode, setMode] = useState<RadioMode>(
-    () => cachedRadioSession?.mode ?? (activeTrack ? 'seed' : 'taste'),
+    () => cachedRadioSession?.source === radioSource
+      ? cachedRadioSession.mode
+      : radioSource !== 'qqmusic' && activeTrack ? 'seed' : 'taste',
   );
   const [style, setStyle] = useState<string>(
     () => cachedRadioSession?.style ?? 'City Pop',
@@ -370,7 +373,12 @@ export function RadioView({
       setMode(opts.nextMode);
       if (opts.nextStyle !== undefined) setStyle(resolvedStyle);
       if (opts.nextSeed !== undefined) setSeed(resolvedSeed);
-      cursorsRef.current = {};
+      // "New picks" for a QQ search must advance past the already seen page.
+      const continueSearch = opts.nextSource === 'qqmusic' && !opts.resetSeen &&
+        loadedSourceRef.current === opts.nextSource && modeRef.current === opts.nextMode &&
+        ((opts.nextMode === 'style' && resolvedStyle === styleRef.current) ||
+         (opts.nextMode === 'seed' && resolvedSeed === seedRef.current));
+      if (!continueSearch) cursorsRef.current = {};
       if (opts.resetSeen || (loadedSourceRef.current && loadedSourceRef.current !== opts.nextSource)) {
         seenIdsRef.current.clear();
       }
@@ -384,6 +392,7 @@ export function RadioView({
         const res = await api.getRadioFeed(
           {
             source: opts.nextSource,
+            cursors: continueSearch ? cursorsRef.current : undefined,
             mode: opts.nextMode,
             style: opts.nextMode === 'style' ? resolvedStyle : undefined,
             seedTrack:
@@ -411,7 +420,7 @@ export function RadioView({
           );
           setError(
             failedEntry?.error
-              ? tr('未能获取漫游曲目：{0}', failedEntry.error)
+              ? tr('未能获取漫游曲目：{0}', tr(failedEntry.error))
               : opts.nextSource === 'local'
                 ? tr('暂无可推荐的本地曲目。可以重新加载，或在设置里添加音乐文件夹。')
                 : tr('暂无更多曲目。可以重新加载，或换个音源试试。'),
@@ -455,7 +464,7 @@ export function RadioView({
       }, controller.signal);
       if (controller.signal.aborted || gen !== fetchGenRef.current) return;
 
-      cursorsRef.current = { ...cursorsRef.current, ...(res.cursors ?? {}) };
+      cursorsRef.current = res.cursors ?? {};
       const existingIds = new Set(
         itemsRef.current.map((x) => x.track.canonicalId),
       );
@@ -495,16 +504,13 @@ export function RadioView({
     const initialSeed = modeRef.current === 'seed'
       ? seedRef.current ?? (activeTrack ? toRadioSeed(activeTrack) : null)
       : null;
-    const initialMode: RadioMode =
-      modeRef.current === 'style'
-        ? 'style'
-        : initialSeed
-          ? 'seed'
-          : 'taste';
+    const initialMode: RadioMode = radioSource === 'qqmusic'
+      ? 'taste'
+      : modeRef.current === 'style' ? 'style' : initialSeed ? 'seed' : 'taste';
     void loadFreshFeed({
       nextSource: radioSource,
       nextMode: initialMode,
-      nextSeed: initialSeed,
+      nextSeed: initialMode === 'seed' ? initialSeed : null,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [radioSource]);
@@ -960,7 +966,7 @@ export function RadioView({
                       provider={currentItem.sourceProvider}
                       size={12}
                     />
-                    <span>{currentItem.reason ?? seedLabel ?? tr('私人漫游')}</span>
+                    <span>{tr(currentItem.reason ?? seedLabel ?? '私人漫游')}</span>
                   </span>
 
                   {currentTrack.sources.length > 1 &&
@@ -1198,7 +1204,7 @@ export function RadioView({
 
           {/* Lightweight Upcoming Strip */}
           {upcomingItems.length > 0 && (
-            <section className="w-full pt-2 space-y-2.5">
+            <section className="@container w-full pt-2 space-y-2.5">
               <div className="flex items-center justify-between gap-2 px-1">
                 <div className="flex items-center gap-2 text-[12px] text-[var(--muted-foreground)]">
                   <span className="font-medium text-[var(--foreground)]">
@@ -1224,14 +1230,15 @@ export function RadioView({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="m3-track-grid grid grid-cols-1 @min-[540px]:grid-cols-2 gap-x-4">
                 {upcomingItems.map(({ item, index }) => {
                   const saved = savedIds.has(item.track.canonicalId);
                   return (
-                    <div
+                    <ExpandableTrackRow
                       key={`${item.track.canonicalId}_${index}`}
+                      track={item.track}
                       onClick={() => playDeckAt(items, index)}
-                      className="group m3-hark-panel m3-hark-panel-interactive rounded-[18px] p-2.5 flex items-center gap-3 cursor-pointer"
+                      className="group rounded-xl hover:bg-[var(--sidebar-row-hover)] p-2 flex items-center gap-2 cursor-pointer"
                     >
                       <CoverArt
                         src={item.track.coverUrl}
@@ -1240,10 +1247,10 @@ export function RadioView({
                         iconSize={16}
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="text-[13px] font-medium text-[var(--foreground)] truncate">
+                        <div className="text-[13px] font-medium text-[var(--foreground)] m3-track-text">
                           {item.track.title}
                         </div>
-                        <div className="text-[11px] text-[var(--muted-foreground)] truncate mt-0.5">
+                        <div className="text-[11px] text-[var(--muted-foreground)] m3-track-text mt-0.5">
                           {item.track.artists.join(' / ')}
                         </div>
                       </div>
@@ -1265,7 +1272,7 @@ export function RadioView({
                           fill={saved ? 'currentColor' : 'none'}
                         />
                       </button>
-                    </div>
+                    </ExpandableTrackRow>
                   );
                 })}
               </div>

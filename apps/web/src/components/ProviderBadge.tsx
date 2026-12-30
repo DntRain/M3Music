@@ -1,4 +1,4 @@
-import type { ProviderId, SourceVariant } from '@m3/shared';
+import type { ProviderId } from '@m3/shared';
 import { PROVIDER_UI_META } from '../lib/api';
 import { ProviderIcon } from './ProviderIcon';
 
@@ -38,38 +38,6 @@ export function ProviderBadge({
     >
       <ProviderIcon provider={provider} size={compact ? 12 : 14} />
       {showCustomLabel && <span>{label}</span>}
-    </span>
-  );
-}
-
-export function ProviderDots({
-  sources,
-  max = 4,
-}: {
-  sources: SourceVariant[];
-  max?: number;
-}) {
-  const seen = new Set<ProviderId>();
-  const unique: ProviderId[] = [];
-  for (const s of sources) {
-    if (!seen.has(s.provider)) {
-      seen.add(s.provider);
-      unique.push(s.provider);
-    }
-  }
-  const visible = unique.slice(0, max);
-  const extra = unique.length - visible.length;
-
-  return (
-    <span className="inline-flex items-center gap-1 shrink-0">
-      {visible.map((pid) => (
-        <ProviderIcon key={pid} provider={pid} size={13} />
-      ))}
-      {extra > 0 && (
-        <span className="text-[10px] font-mono text-[var(--muted-foreground)] leading-none pl-0.5">
-          +{extra}
-        </span>
-      )}
     </span>
   );
 }

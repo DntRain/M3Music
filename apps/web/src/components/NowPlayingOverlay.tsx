@@ -51,6 +51,7 @@ import type {
 import { usePlayer, usePlayerTime } from '../contexts/PlayerContext';
 import { PROVIDER_UI_META, formatDuration, proxyImageUrl } from '../lib/api';
 import { useCoverPalette, type RgbColor } from '../lib/palette';
+import { ExpandableTrackRow } from './ExpandableTrackRow';
 import { CoverArt } from './CoverArt';
 import { ProviderIcon } from './ProviderIcon';
 
@@ -1087,14 +1088,15 @@ export function NowPlayingOverlay({
                     {tr('播放队列为空')}
                   </div>
                 ) : (
-                  <div className="flex-1 overflow-y-auto pr-1 space-y-1">
+                  <div className="flex-1 overflow-y-auto pr-1 divide-y divide-white/15 text-white">
                     {queue.map((item, idx) => {
                       const isCur = item.canonicalId === activeTrack.canonicalId;
                       return (
-                        <div
+                        <ExpandableTrackRow
                           key={`${item.canonicalId}_${idx}`}
+                          track={item}
                           onClick={() => playTrack(item, undefined, queue)}
-                          className={`group h-[58px] px-3 rounded-xl flex items-center gap-3.5 cursor-pointer transition-colors ${
+                          className={`group min-h-[58px] py-2 px-2 rounded-xl flex items-center gap-2 cursor-pointer transition-colors ${
                             isCur ? 'bg-white/14' : 'hover:bg-white/8'
                           }`}
                         >
@@ -1119,20 +1121,16 @@ export function NowPlayingOverlay({
 
                           <div className="min-w-0 flex-1">
                             <div
-                              className={`text-[14px] font-semibold truncate ${
+                              className={`text-[14px] font-semibold m3-track-text ${
                                 isCur ? 'text-white' : 'text-white/90'
                               }`}
                             >
                               {item.title}
                             </div>
-                            <div className="text-[12.5px] text-white/55 truncate mt-0.5">
+                            <div className="text-[12.5px] text-white/55 m3-track-text mt-0.5">
                               {item.artists.join(' / ')}
                             </div>
                           </div>
-
-                          <span className="text-xs font-medium text-white/42 tabular-nums shrink-0">
-                            {formatDuration(item.durationMs)}
-                          </span>
 
                           <button
                             type="button"
@@ -1145,7 +1143,7 @@ export function NowPlayingOverlay({
                           >
                             <Trash2 size={13} />
                           </button>
-                        </div>
+                        </ExpandableTrackRow>
                       );
                     })}
                   </div>

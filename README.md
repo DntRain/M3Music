@@ -72,11 +72,21 @@ Use 1–7 or Tab to navigate, / to search, m to choose sources, p to pause, and 
 
 Availability depends on provider settings, region and account permissions. Search merges matching tracks while keeping live recordings and covers separate. The Web and desktop clients also include a dynamic sky, synchronized lyrics, crossfade and a command palette.
 
+For QQ Music Daily 30 and For You, obtain a personal [QQ Music Skills key](https://y.qq.com/n/ryqq_v2/qqmusic_skills). Enter it under Settings → Sources → QQ Music, set `QQMUSIC_API_KEY` for the server, or put the key alone in a private `$XDG_CONFIG_HOME/aoko/qqmusic.key` file (default `~/.config/aoko/qqmusic.key`, mode 0600). The saved provider setting takes precedence over the environment and then the file. Daily spotlight selects five tracks from Daily 30 when available. Aoko AI can also show or play both feeds. QQ Music radio requires this key and uses For You for My taste. Current song and Style use QQ Music Skills search by artist or style. Playback still depends on your QQ Music login and track access.
+
 AI chat is optional. In Settings → AI, choose DeepSeek, OpenAI, Google Gemini, or a custom OpenAI-compatible Chat Completions endpoint. Select a DeepSeek model or enter the model ID from your provider. Custom endpoints require an HTTPS base URL such as `https://api.example.com/v1`. HTTP is allowed for local servers on loopback addresses.
 
 Enter an API key and choose Save or Save and Test. Aoko stores keys separately by API protocol and endpoint. The built-in endpoints can also read `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY` from the server environment.
 
 Chat requests can include recent listening history, playlist names, chat history, and current track context. Search and radio work independently.
+
+### Aoko AI music skills
+
+DeepSeek and OpenAI-compatible endpoints with function calling can combine searches, charts, saved tracks, listening history and QQ Music queries in one turn. For example, ask “Choose three quiet songs from my QQ Music Daily 30.” Select a track to play it or ask for playback explicitly. The assistant shows which tools it used. Each turn allows up to six calls in three rounds.
+
+With a QQ Music Skills key, use the chat shortcuts for weekly reports, AI playlists and taste analysis. Direct shortcuts work without a model key. Taste analysis sends your question to QQ Music. For model-assisted requests, tool results such as song titles, artists, playlist names and listening summaries may be sent to your configured model. The server keeps provider credentials out of tool results.
+
+Under Settings → AI → Music skills, preview and install a single Markdown file such as [late-night](examples/late-night/SKILL.md). Type `/late-night rainy evening` to include its instructions in that request. Use a single-line `name` and `description` in the front matter and keep the file under 16,000 characters. Only import trusted instructions without secrets. Aoko stores the text locally and does not run scripts or load referenced files.
 
 ## Development
 

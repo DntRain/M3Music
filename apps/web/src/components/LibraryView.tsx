@@ -71,7 +71,7 @@ export function LibraryView({
       savedTracks.map(({ track, savedAt }) => ({
         key: track.canonicalId,
         track,
-        metaText: new Date(savedAt).toLocaleDateString(language),
+        detailText: new Date(savedAt).toLocaleDateString(language),
         removeAction: {
           title: tr('移出'),
           onRemove: () => onRemoveSaved(track.canonicalId),
@@ -190,23 +190,22 @@ export function LibraryView({
                 <span>{tr('暂无收藏')}</span>
               </div>
             ) : (
-              <div className="m3-hark-panel rounded-[24px] p-2">
-                <TrackTable
-                  rows={savedRows}
-                  selectedTrackId={selectedTrackId}
-                  savedIds={savedIds}
-                  playlists={playlists}
-                  onInspectTrack={onInspectTrack}
-                  onToggleSave={onToggleSave}
-                  onAddToPlaylist={onAddToPlaylist}
-                  queueTracks={savedTracks.map((x) => x.track)}
-                />
-              </div>
+              <TrackTable
+                rows={savedRows}
+                metaColumnLabel={tr('收藏时间')}
+                selectedTrackId={selectedTrackId}
+                savedIds={savedIds}
+                playlists={playlists}
+                onInspectTrack={onInspectTrack}
+                onToggleSave={onToggleSave}
+                onAddToPlaylist={onAddToPlaylist}
+                queueTracks={savedTracks.map((x) => x.track)}
+              />
             ))}
 
           {subTab === 'local' &&
             (localRows.length === 0 ? (
-              <div className="m3-hark-panel rounded-[24px] my-8 flex flex-col items-center justify-center text-xs text-[var(--muted-foreground)] gap-3 py-16">
+              <div className="my-8 flex flex-col items-center justify-center text-xs text-[var(--muted-foreground)] gap-3 py-16">
                 <HardDrive size={20} className="opacity-45" />
                 <span>{tr('暂无本地曲目')}</span>
                 {localFolders.length > 0 && (
@@ -245,18 +244,17 @@ export function LibraryView({
                 </div>
               </div>
             ) : (
-              <div className="m3-hark-panel rounded-[24px] p-2">
-                <TrackTable
-                  rows={localRows}
-                  selectedTrackId={selectedTrackId}
-                  savedIds={savedIds}
-                  playlists={playlists}
-                  onInspectTrack={onInspectTrack}
-                  onToggleSave={onToggleSave}
-                  onAddToPlaylist={onAddToPlaylist}
-                  queueTracks={localCanonicals}
-                />
-              </div>
+              <TrackTable
+                rows={localRows}
+                metaColumnLabel={tr('音频')}
+                selectedTrackId={selectedTrackId}
+                savedIds={savedIds}
+                playlists={playlists}
+                onInspectTrack={onInspectTrack}
+                onToggleSave={onToggleSave}
+                onAddToPlaylist={onAddToPlaylist}
+                queueTracks={localCanonicals}
+              />
             ))}
         </div>
       </div>
