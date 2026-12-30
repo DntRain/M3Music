@@ -1,0 +1,3 @@
+# Keep the vendored files byte-identical to the supplied SHA256SUMS.
+apps/web/src/vendor/cat-cursor/*.js text eol=lf
+apps/web/src/vendor/cat-cursor/SHA256SUMS text eol=lf
