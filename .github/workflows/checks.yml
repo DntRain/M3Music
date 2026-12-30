@@ -26,3 +26,44 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked --manifest-path apps/tui/Cargo.toml
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/desktop/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run package:win
+      - name: Launch the extracted Windows app
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'Aoko smoke test'
+          Expand-Archive -Path 'dist/Aoko-Music-*-win32-x64.zip' -DestinationPath $folder
+          $exe = Join-Path $folder 'Aoko Music/Aoko Music.exe'
+          $app = Start-Process -FilePath $exe -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(40)
+            do {
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited) { throw "Aoko Music exited with code $($app.ExitCode)" }
+            } until ($app.MainWindowTitle -eq 'Aoko Music' -or (Get-Date) -gt $deadline)
+            if ($app.MainWindowTitle -ne 'Aoko Music') { throw 'Main window did not appear' }
+            $health = Invoke-RestMethod 'http://127.0.0.1:3348/api/health' -TimeoutSec 5
+            if ($health.service -ne 'm3-server') { throw 'Backend did not start' }
+            if (!(Test-Path "$env:APPDATA/Aoko Music/data/m3.db")) { throw 'Missing database' }
+          } finally {
+            if (!$app.HasExited) { $app.Kill($true) }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aoko-Music-windows-x64
+          path: dist/Aoko-Music-*-win32-x64.zip
+          if-no-files-found: error
+          compression-level: 0

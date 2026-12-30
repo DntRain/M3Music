@@ -28,8 +28,9 @@ const TITLEBAR_HEIGHT = 40;
 const TITLEBAR_DARK_SYMBOL_COLOR = '#f8fafc';
 const TITLEBAR_LIGHT_SYMBOL_COLOR = '#1f2937';
 
-const CHROME_UA =
-  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const CHROME_UA = process.platform === 'win32'
+  ? `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`
+  : 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 function detectWidevineCdm() {
   const dirs = [
@@ -335,7 +336,7 @@ function updateTray() {
       },
     },
     {
-      label: uiText('命令面板 (⌘K)', 'Command palette (⌘K)'),
+      label: uiText('命令面板', 'Command palette') + (process.platform === 'darwin' ? ' (⌘K)' : ' (Ctrl+K)'),
       click: () => {
         showAndFocusMainWindow();
         sendToRenderer('m3:player-command', 'open-palette');
@@ -395,6 +396,10 @@ function setupTray() {
   }
 }
 
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.ikkox.aoko.music');
+}
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -420,8 +425,8 @@ if (process.platform === 'linux') {
   app.commandLine.appendSwitch('class', 'm3-music');
   // Avoid duplicate generic chromium.instanceXXXX MPRIS alongside org.mpris.MediaPlayer2.m3
   app.commandLine.appendSwitch('disable-features', 'MediaSessionService');
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
 }
-app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 nativeTheme.themeSource = 'dark';
 
@@ -448,7 +453,7 @@ async function waitForHealth(port, timeoutMs = 12000) {
   while (Date.now() - start < timeoutMs) {
     try {
       const res = await fetch(`http://127.0.0.1:${port}/api/health`);
-      if (res.ok) return;
+      if (res.ok && (await res.json()).service === 'm3-server') return;
     } catch {
       // retry
     }
@@ -799,25 +804,31 @@ async function clearProviderLoginSession(provider) {
   return { ok: true };
 }
 
-async function createWindow() {
-  const port = await findFreePort(3348);
-  const serverEntry = path.resolve(
-    __dirname,
-    '..',
-    'server',
-    'dist',
-    'index.js',
-  );
+function startServer(port) {
+  const env = { ...process.env, PORT: String(port) };
+  const entry = app.isPackaged
+    ? path.join(__dirname, 'server', 'dist', 'index.mjs')
+    : path.resolve(__dirname, '../server/dist/index.js');
 
-  // Spawn system node so Node 26 built-in node:sqlite is guaranteed available
-  serverProc = spawn('node', [serverEntry], {
-    env: {
-      ...process.env,
-      PORT: String(port),
-    },
+  if (app.isPackaged) {
+    // Run the backend with Electron's own Node and SQLite runtime.
+    env.ELECTRON_RUN_AS_NODE = '1';
+    env.M3_DB_PATH ||= path.join(app.getPath('userData'), 'data', 'm3.db');
+  }
+  serverProc = spawn(app.isPackaged ? process.execPath : 'node', [entry], {
+    env,
+    windowsHide: true,
     stdio: 'inherit',
   });
+  serverProc.once('error', handleStartupError);
+  serverProc.once('exit', (code) => {
+    if (!isQuitting) handleStartupError(new Error(`Aoko Music server exited (code ${code})`));
+  });
+}
 
+async function createWindow() {
+  const port = await findFreePort(3348);
+  startServer(port);
   await waitForHealth(port);
 
   desktopPrefs = loadDesktopPrefs(prefsPath);
@@ -825,10 +836,11 @@ async function createWindow() {
     desktopPrefs.bounds,
     screen.getAllDisplays(),
   );
-  const startHidden =
+  const startHidden = tray && (
     process.argv.includes('--hidden') ||
     process.argv.includes('--minimized') ||
-    desktopPrefs.startHidden;
+    desktopPrefs.startHidden
+  );
 
   const isLinux = process.platform === 'linux';
   const windowOptions = {
@@ -900,7 +912,7 @@ async function createWindow() {
   });
 
   mainWindow.on('close', (e) => {
-    if (!isQuitting && desktopPrefs.closeToTray) {
+    if (!isQuitting && tray && desktopPrefs.closeToTray) {
       e.preventDefault();
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.hide();
@@ -922,6 +934,13 @@ async function createWindow() {
   });
 
   await mainWindow.loadURL(`http://localhost:${port}`);
+}
+
+function handleStartupError(error) {
+  if (isQuitting) return;
+  isQuitting = true;
+  dialog.showErrorBox('Aoko Music', error.message);
+  app.quit();
 }
 
 app.whenReady().then(() => {
@@ -1103,7 +1122,7 @@ app.whenReady().then(() => {
   if (gotLock) {
     setupTray();
     startMprisBridge();
-    void createWindow();
+    void createWindow().catch(handleStartupError);
   }
 });
 
@@ -1127,7 +1146,7 @@ app.on('will-quit', () => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' && (isQuitting || !desktopPrefs.closeToTray)) {
+  if (process.platform !== 'darwin' && (isQuitting || !tray || !desktopPrefs.closeToTray)) {
     app.quit();
   }
 });

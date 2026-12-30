@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import {
   buildCanonicalTrack,
   detectMusicUrl,
@@ -690,10 +691,12 @@ test('normalizeLocalFolderPath expands home tildes, file URLs, and quotes', () =
     normalizeLocalFolderPath(' "~/Music/Lossless/" '),
     path.join(os.homedir(), 'Music', 'Lossless'),
   );
-  assert.equal(
-    normalizeLocalFolderPath('file:///tmp/%E9%9F%B3%E4%B9%90'),
-    '/tmp/音乐',
-  );
+  const folder = path.join(os.tmpdir(), '音乐 #1');
+  assert.equal(normalizeLocalFolderPath(pathToFileURL(folder).href), folder);
+  if (process.platform === 'win32') {
+    assert.equal(normalizeLocalFolderPath('file:///D:/My%20Music'), 'D:\\My Music');
+    assert.equal(normalizeLocalFolderPath('file://nas/share/music'), '\\\\nas\\share\\music');
+  }
 });
 
 test('scanLocalFolders imports dummy files on metadata failure, follows symlinks, and protects tracks on unmounted dirs', async () => {
@@ -708,7 +711,12 @@ test('scanLocalFolders imports dummy files on metadata failure, follows symlinks
     fs.writeFileSync(file1, 'not a real flac header');
     const file2 = path.join(targetDir, 'track_symlink.mp3');
     fs.writeFileSync(file2, 'dummy mp3');
-    fs.symlinkSync(file2, path.join(musicDir, 'link_song.mp3'));
+    if (process.platform === 'win32') {
+      // Directory junctions don't require the Windows symlink privilege.
+      fs.symlinkSync(targetDir, path.join(musicDir, 'linked'), 'junction');
+    } else {
+      fs.symlinkSync(file2, path.join(musicDir, 'link_song.mp3'));
+    }
 
     const missingDir = path.join(tmpRoot, 'unmounted_drive');
 

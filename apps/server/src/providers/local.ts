@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseFile } from 'music-metadata';
 import {
   mergeLyricLayers,
@@ -52,8 +53,7 @@ export function normalizeLocalFolderPath(raw: string): string {
   }
   if (/^file:\/\//i.test(s)) {
     try {
-      const parsed = new URL(s);
-      s = decodeURIComponent(parsed.pathname);
+      s = fileURLToPath(s);
     } catch {
       // Keep original string if URL parsing fails
     }

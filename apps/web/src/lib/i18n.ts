@@ -40,7 +40,10 @@ export function useLanguage() {
 }
 
 export function tr(key: string, ...values: unknown[]): string {
-  const message = language === 'en-US' && Object.hasOwn(english, key) ? english[key] : key;
+  let message = language === 'en-US' && Object.hasOwn(english, key) ? english[key] : key;
+  if (message.includes('⌘') && typeof window !== 'undefined' && window.m3Desktop?.platform === 'win32') {
+    message = message.replaceAll('⌘', 'Ctrl+');
+  }
   if (!values.length) return message;
   return message.replace(/\{(\d+)\}/g, (_, index) => String(values[Number(index)]));
 }

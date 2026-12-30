@@ -17,6 +17,7 @@
     "tui": "cargo run --release --manifest-path apps/tui/Cargo.toml",
     "typecheck": "npm -w @m3/shared run typecheck && npm -w @m3/server run typecheck && npm -w @m3/web run typecheck",
     "test": "npm -w @m3/server run test && tsx --test apps/web/tests/*.test.ts && node --test apps/desktop/helpers.test.cjs",
+    "package:win": "npm run build && node scripts/setup-desktop.cjs --package && node apps/desktop/package-windows.mjs",
     "setup:desktop": "node scripts/setup-desktop.cjs",
     "predesktop": "npm run setup:desktop",
     "predev": "npm -w @m3/shared run build",

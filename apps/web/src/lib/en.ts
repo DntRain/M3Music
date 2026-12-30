@@ -362,6 +362,7 @@ export const english: Readonly<Record<string, string>> = {
   "已过期": "Expired",
   "粘贴 Cookie 或 cURL...": "Paste a cookie or cURL command…",
   "播放与桥接": "Playback",
+  "播放设置": "Playback settings",
   "外观": "Appearance",
   "Aoko Radio · 默认音源": "Aoko Radio · Default source",
   "{0}（未启用或未配置）": "{0} (disabled or not configured)",

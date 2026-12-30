@@ -1081,6 +1081,7 @@ export function SettingsModal({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, onClose]);
 
+  const showMpris = !window.m3Desktop || window.m3Desktop.platform === 'linux';
   const loadBridgeStatus = async () => {
     setBridgeLoading(true);
     try {
@@ -1092,13 +1093,13 @@ export function SettingsModal({
   };
 
   useEffect(() => {
-    if (!open || tab !== 'bridge') return;
+    if (!open || tab !== 'bridge' || !showMpris) return;
     void loadBridgeStatus();
     const timer = window.setInterval(() => {
       void api.getBridgeStatus().then(setBridgeState).catch(() => {});
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [open, tab]);
+  }, [open, tab, showMpris]);
 
   if (!open) return null;
 
@@ -1112,7 +1113,7 @@ export function SettingsModal({
   const navItems: Array<{ id: SettingsTab; label: string; icon: typeof Plug }> = [
     { id: 'providers', label: tr('音源'), icon: Plug },
     { id: 'ai', label: 'AI', icon: Sparkles },
-    { id: 'bridge', label: tr('播放与桥接'), icon: HardDrive },
+    { id: 'bridge', label: showMpris ? tr('播放与桥接') : tr('播放设置'), icon: HardDrive },
     { id: 'appearance', label: tr('外观'), icon: Palette },
   ];
 
@@ -1439,8 +1440,7 @@ export function SettingsModal({
                   </div>
                 </section>
 
-                {/* MPRIS Bridge Section */}
-                <section className="space-y-1.5">
+                {showMpris && <section className="space-y-1.5">
                   <div className="flex items-center justify-between px-0.5">
                     <h3 className="text-[11px] font-medium text-[var(--muted-foreground)]">
                       MPRIS
@@ -1542,7 +1542,7 @@ export function SettingsModal({
                       </div>
                     )}
                   </div>
-                </section>
+                </section>}
               </div>
             )}
 
@@ -1807,9 +1807,9 @@ export function SettingsModal({
                   </h3>
                   <div className="rounded-2xl m3-modal-group divide-y divide-[var(--foreground)]/[0.05]">
                     {[
-                      ['⌘K', tr('命令面板')],
-                      ['⌘B', tr('切换侧栏')],
-                      ['⌘1 / ⌘2', tr('Chat / 搜歌')],
+                      [tr('⌘K'), tr('命令面板')],
+                      [tr('⌘B'), tr('切换侧栏')],
+                      [tr('⌘1 / ⌘2'), tr('Chat / 搜歌')],
                       [tr('/ 或 ⌘L'), tr('聚焦搜歌')],
                       ['↑ / ↓ / Enter', tr('列表选歌播')],
                       ['I', tr('歌曲详情')],

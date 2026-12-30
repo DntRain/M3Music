@@ -12,6 +12,14 @@ Aoko Music brings local libraries, self-hosted collections and online catalogs t
 - **Playback recovery** checks title, artist, version and duration before selecting another source. The player distinguishes previews and external links. Automatic switching can be disabled in Settings.
 - **Upgrading from M3 Music** keeps the SQLite database, browser storage keys, desktop profile, media integration and existing commands. Keep the same project data directory and browser origin to reuse your library and settings.
 
+## Windows desktop (x64)
+
+Extract the entire `Aoko-Music-<version>-win32-x64.zip` archive, then open `Aoko Music.exe` inside the extracted folder. Keep the adjacent files and folders together. The package includes Electron, Node.js, SQLite and the web client. The executable is unsigned.
+
+Closing the window hides it in the notification area by default. Right-click the tray icon and select **Quit Aoko Music** before replacing the extracted folder. Settings and local library data stay in `%APPDATA%\Aoko Music`. The database defaults to `%APPDATA%\Aoko Music\data\m3.db` and respects `M3_DB_PATH`.
+
+To build the ZIP from source on Windows or Linux, follow the dependency installation below, then run `npm run package:win`. The output is in `dist/`. The Windows job in GitHub Actions also uploads the ZIP after testing the extracted app.
+
 ## Quick start
 
 Install Node.js 22.13 or newer and npm. The server uses Node's built-in SQLite support.
